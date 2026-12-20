@@ -74,17 +74,18 @@ shared_segment_embedding = true
 base = "floorist"
 mask_windows = true
 
-# Vertex embedding A/B (exp_5): the base model is the 'table' arm.
-[models.floorist_vstructinit]
+# Floorist with architecture fixes (see FlooralConfig).
+[models.flooral]
 base = "floorist"
-vertex_embedding = "structured_init"
+type = "flooral"
 
-[models.floorist_vstruct]
-base = "floorist"
+# Vertex embedding A/B (exp_5), on flooral: flooral itself is the 'table' arm.
+[models.flooral_vstruct]
+base = "flooral"
 vertex_embedding = "structured"
 
-[models.floorist_vfourier]
-base = "floorist"
+[models.flooral_vfourier]
+base = "flooral"
 vertex_embedding = "fourier"
 
 [models.floorist_nogrid]

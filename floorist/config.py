@@ -298,10 +298,9 @@ class FlooristConfig(ModelConfig):
     mask_windows: bool = False
 
     # How vertex tokens are embedded and projected to logits: 'table' (one
-    # learned row per vertex), 'structured_init' (such a table, initialized as
-    # a sum of shared row, column, radius and dicing phase embeddings),
-    # 'structured' (rows are that sum plus a per-vertex residual, all trained),
-    # or 'fourier' (a learned linear map of Fourier features of row, column,
+    # learned row per vertex), 'structured' (a sum of learned row, column,
+    # radius and dicing phase embeddings, plus a per-vertex residual), or
+    # 'fourier' (a learned linear map of Fourier features of row, column,
     # radius and dicing phase, plus a per-vertex residual).
     vertex_embedding: str = 'table'
 
@@ -317,8 +316,17 @@ class FlooristConfig(ModelConfig):
     def __post_init__(self):
         if 'target_segments' not in self.modalities:
             raise ConfigError('modalities must include target_segments')
-        if self.vertex_embedding not in ('table', 'structured_init', 'structured', 'fourier'):
+        if self.vertex_embedding not in ('table', 'structured', 'fourier'):
             raise ConfigError(f'unknown vertex_embedding {self.vertex_embedding!r}')
+
+
+@_registered('flooral')
+@section
+class FlooralConfig(FlooristConfig):
+    """Floorist with architecture fixes: the decoder's feed-forward block gets
+    its own layer norm (Floorist reuses the cross-attention's norm2, leaving
+    norm3 unused). Floorist weights load, but compute something else unless
+    each layer's norm2 is copied into norm3."""
 
 
 @_registered('cnn')

@@ -119,9 +119,12 @@ class RZTXDecoderLayer(nn.Module):
     def __init__(self, *, d_model, nhead, dim_feedforward=2048, dropout=0.1,
                  activation='relu', layer_norm_eps=1e-5, batch_first=False,
                  norm_first=True, re_zero=True, max_batch_size, max_seq_len,
-                 device=None, dtype=None):
+                 ff_norm3=False, device=None, dtype=None):
         factory_kwargs = {'device': device, 'dtype': dtype}
         super().__init__()
+        # Floorist normalizes the feed-forward input with norm2, shared with
+        # cross-attention, leaving norm3 unused. ff_norm3 uses norm3 instead.
+        self.ff_norm3 = ff_norm3
         self.self_attn = nn.MultiheadAttention(d_model,
                                                nhead,
                                                dropout=0.0,
@@ -252,7 +255,7 @@ class RZTXDecoderLayer(nn.Module):
             tgt = self.norm2(tgt)
 
         if self.norm_first:
-            tgt = self.norm2(tgt)
+            tgt = self.norm3(tgt) if self.ff_norm3 else self.norm2(tgt)
         if hasattr(self, "activation"):
             tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt))))
         else:  # for backward compatibility

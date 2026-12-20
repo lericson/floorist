@@ -9,7 +9,7 @@ from floorist import stats
 from torch import nn
 from torch.nn.parameter import Parameter
 
-from ..config import (DecoderConfig, FlooristConfig, MLPMixerConfig,
+from ..config import (DecoderConfig, FlooralConfig, FlooristConfig, MLPMixerConfig,
                       PixelDownsamplerConfig, ViTConfig)
 from ..types import Batch, Loss, Matching, Modality
 from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
@@ -310,7 +310,7 @@ class TransformerDecoder(nn.Module):
 
 
 def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, max_seq_len,
-                        max_batch_size, device=None, dtype=None) -> TransformerDecoder:
+                        max_batch_size, ff_norm3=False, device=None, dtype=None) -> TransformerDecoder:
 
     #if re_zero:
     #    from .trafo import RZTXDecoderLayer as DecoderLayer
@@ -328,7 +328,8 @@ def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, max_seq_len,
                             re_zero=re_zero, device=device, dtype=dtype,
                             max_batch_size=max_batch_size, max_seq_len=max_seq_len,
                             nhead=cfg.nhead, activation=cfg.activation,
-                            dim_feedforward=cfg.dim_feedforward, dropout=cfg.dropout)
+                            dim_feedforward=cfg.dim_feedforward, dropout=cfg.dropout,
+                            ff_norm3=ff_norm3)
 
     return TransformerDecoder(layer_fn, cfg.num_layers, norm)
 
@@ -648,10 +649,6 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
                                embed_dim=cfg.embed_dim,
                                vertex_table=vertex_table)
 
-    if cfg.vertex_embedding == 'structured_init':
-        with torch.no_grad():
-            segemb.embed.token_embed_weight[NUM_CODE_TOKENS:] = _vertex_table(cfg, std=std, residual=False)()
-
     return segemb
 
 
@@ -660,11 +657,7 @@ def proj_from_config(cfg: FlooristConfig) -> nn.Module:
     std = 1/np.sqrt(3*cfg.embed_dim)  # As nn.Linear's uniform init
     if cfg.vertex_embedding in ('structured', 'fourier'):
         return VertexProjection(cfg.embed_dim, _vertex_table(cfg, std=std, residual=True))
-    proj = nn.Linear(cfg.embed_dim, vocab_size)
-    if cfg.vertex_embedding == 'structured_init':
-        with torch.no_grad():
-            proj.weight[NUM_CODE_TOKENS:] = _vertex_table(cfg, std=std, residual=False)()
-    return proj
+    return nn.Linear(cfg.embed_dim, vocab_size)
 
 
 def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype=None) -> nn.Module:
@@ -683,6 +676,7 @@ def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype
                                         re_zero=cfg.re_zero,
                                         max_seq_len=target_segemb.max_num_tokens,
                                         max_batch_size=max_batch_size,
+                                        ff_norm3=isinstance(cfg, FlooralConfig),
                                         device=device)
     transformer   = transformer.to(dtype=dtype, device=device)
 
