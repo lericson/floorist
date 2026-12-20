@@ -23,6 +23,8 @@ def main(args=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('dirs', nargs='*', metavar='DIR',
                         help='sample directories (default: dataset.paths)')
+    parser.add_argument('--every', type=int, default=1, metavar='N',
+                        help='evaluate every Nth example, spread evenly over DIRs')
     parser.add_argument('--max-examples', type=int, default=None,
                         help='stop after this many examples')
     cfg, ns = parse_args(args, parser=parser)
@@ -40,6 +42,7 @@ def main(args=None) -> None:
     exrefs = list(exrefs_iter(dataset_spec,
                               modalities=cfg.model.modalities,
                               embedding_scale=cfg.dataset.embedding_scale))
+    exrefs = exrefs[::ns.every]
     if ns.max_examples is not None:
         exrefs = exrefs[:ns.max_examples]
 
