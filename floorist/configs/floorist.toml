@@ -78,6 +78,7 @@ mask_windows = true
 [models.flooral]
 base = "floorist"
 type = "flooral"
+canonical_endpoints = true
 
 # Vertex embedding A/B (exp_5), on flooral: flooral itself is the 'table' arm.
 [models.flooral_vstruct]
@@ -122,6 +123,20 @@ ema_alpha = 0.99
 [trainings.batch_size_1]
 base = "default"
 batch_size = 1
+
+# Short runs for comparing models on a 16 GB Mac: effective batch 6, higher
+# peak learning rate with warmup and cosine decay. Steps are half batches.
+[trainings.short]
+base = "small_gpu"
+learning_rate = 3e-4
+lr_schedule = "cosine"
+warmup_steps = 200
+training_steps = 8000
+report_steps = 100
+validate_steps = 500
+num_validate_batches = 100
+sample_steps = 0
+save_steps = 2000
 
 # Same effective batch as default, fits in the GPU memory of a 16 GB Mac.
 [trainings.small_gpu]

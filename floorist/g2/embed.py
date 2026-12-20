@@ -100,10 +100,11 @@ def nongrad_param(tensor):
 
 
 class VertexSequenceEncoder(nn.Module):
-    def __init__(self, scale, vertex_grid_size):
+    def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False):
         super().__init__()
         self.scale = scale
         self.vertex_grid_size = nongrad_param(torch.as_tensor(vertex_grid_size))
+        self.canonical_endpoints = canonical_endpoints
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
 
     def quantize(self, segments):
@@ -123,8 +124,18 @@ class VertexSequenceEncoder(nn.Module):
         assert num_verts_seg == NUM_VERTICES_PER_SEGMENT
         assert num_coords_vert == NUM_COORDS_PER_VERTEX
 
+        if self.canonical_endpoints:
+            # Squared distance from the grid center, exact in integers.
+            r2 = ((2*segments - (self.vertex_grid_size - 1))**2).sum(dim=-1)
+
         # Lose a dimension
         segments = flatinds(segments, self.vertex_grid_size)
+
+        if self.canonical_endpoints:
+            # Nearer endpoint first, ties by vertex index, so the sequence is a
+            # function of the set of segments.
+            swap = (r2[:, 1] < r2[:, 0]) | ((r2[:, 1] == r2[:, 0]) & (segments[:, 1] < segments[:, 0]))
+            segments = torch.where(swap[:, None], segments.flip(-1), segments)
 
         # Remove zero length segments
         #segments = segments[segments[..., 0] != segments[..., 1]]
@@ -394,11 +405,13 @@ class SequenceEmbedding(nn.Module):
 
 
 class SegmentsEmbedding(nn.Module):
-    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, *, vertex_table=None):
+    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, *,
+                 vertex_table=None, canonical_endpoints=False):
 
         super().__init__()
 
-        self.sequence          = VertexSequenceEncoder(scale, vertex_grid_size)
+        self.sequence          = VertexSequenceEncoder(scale, vertex_grid_size,
+                                                       canonical_endpoints=canonical_endpoints)
         self.quantize          = self.sequence.quantize
         self.vertex_grid_size  = self.sequence.vertex_grid_size
 

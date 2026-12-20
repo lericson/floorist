@@ -120,6 +120,21 @@ def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
             im.save(filename.format(i=i, ext=ext))
 
 
+def lr_factor_fn(training):
+    "Learning rate factor as a function of the optimizer step"
+    total = max(1, training.training_steps // training.accumulate_steps)
+    def factor(step: int) -> float:
+        warmup = min(1.0, (step + 1)/training.warmup_steps) if training.warmup_steps else 1.0
+        if training.lr_schedule == 'constant':
+            return warmup
+        elif training.lr_schedule == 'cosine':
+            progress = min(1.0, step/total)
+            m = training.min_lr_ratio
+            return warmup*(m + (1 - m)*0.5*(1 + np.cos(np.pi*progress)))
+        raise ValueError(training.lr_schedule)
+    return factor
+
+
 def main(args=None) -> None:
 
     np.set_printoptions(linewidth=200, precision=1)
@@ -184,7 +199,7 @@ def main(args=None) -> None:
 
     optimizer = optim.AdamW(model.parameters(), lr=training.learning_rate)
     #optimizer = optim.Adam(model.parameters(), lr=learning_rate, amsgrad=True)
-    #scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.8, patience=1000)
+    scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_factor_fn(training))
 
     start_step = training.start_step
 
@@ -193,6 +208,8 @@ def main(args=None) -> None:
         model.load_state_dict(torch.load(training.model_filename, map_location=device), strict=True)
         checkpoint = torch.load(training.checkpoint_filename, map_location=device)
         optimizer.load_state_dict(checkpoint['optimizer'])
+        if 'scheduler' in checkpoint:
+            scheduler.load_state_dict(checkpoint['scheduler'])
         start_step = checkpoint['step'] + 1
 
     step_iter: Iterable[int]
@@ -231,6 +248,7 @@ def main(args=None) -> None:
             with stats.timed('optimizer step'):
                 optimizer.step()
                 optimizer.zero_grad()
+                scheduler.step()
 
         lt     = lt(loss.nll.detach().item())
         lt_ema = lt_ema(lt)
@@ -259,7 +277,8 @@ def main(args=None) -> None:
 
         if 0 < step and divisible(step, save_steps):
             torch.save(model.state_dict(), training.model_filename)
-            torch.save({'optimizer': optimizer.state_dict(), 'step': step},
+            torch.save({'optimizer': optimizer.state_dict(),
+                        'scheduler': scheduler.state_dict(), 'step': step},
                        training.checkpoint_filename)
 
         lr = float(optimizer.param_groups[0]['lr'])

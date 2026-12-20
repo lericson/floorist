@@ -175,13 +175,18 @@ def batch_iters_from_config(cfg: Config, *, cycle=True, shuffle=True) -> tuple[I
 
     batch_size = cfg.training.batch_size
 
-    exrefs = exrefs_iter(cfg.dataset.paths,
-                         modalities=cfg.model.modalities,
-                         embedding_scale=cfg.dataset.embedding_scale)
+    def exrefs(paths):
+        return exrefs_iter(expand_dataset_spec(paths),
+                           modalities=cfg.model.modalities,
+                           embedding_scale=cfg.dataset.embedding_scale)
 
-    exrefs_train, exrefs_validate = split(exrefs,
-                                          fraction=cfg.training.validation_split,
-                                          batch_size=batch_size)
+    if cfg.dataset.validation_paths:
+        exrefs_train    = list(exrefs(cfg.dataset.paths))
+        exrefs_validate = list(exrefs(cfg.dataset.validation_paths))
+    else:
+        exrefs_train, exrefs_validate = split(exrefs(cfg.dataset.paths),
+                                              fraction=cfg.training.validation_split,
+                                              batch_size=batch_size)
 
     if not (exrefs_train and exrefs_validate):
         raise ValueError('too few examples in dataset.paths')

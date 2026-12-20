@@ -110,6 +110,9 @@ class DatasetConfig:
     # @FILE reads paths from FILE.
     paths: list[str] = field(default_factory=list)
 
+    # Validate on these instead of a split of paths, e.g. held-out buildings.
+    validation_paths: list[str] = field(default_factory=list)
+
     def __post_init__(self):
         if (self.Q - 1) % self.dicing_factor:
             raise ConfigError(f'dicing_factor = {self.dicing_factor} must divide Q - 1 = {self.Q - 1}')
@@ -202,6 +205,12 @@ class TrainingConfig:
 
     num_sample_batches:   int
     num_validate_batches: int
+
+    # Learning rate schedule over optimizer steps: linear warmup, then
+    # 'constant' or 'cosine' decay to min_lr_ratio*learning_rate at the end.
+    lr_schedule:          str   = 'constant'
+    warmup_steps:         int   = 0
+    min_lr_ratio:         float = 0.1
 
     ema_alpha: float
 
@@ -304,6 +313,11 @@ class FlooristConfig(ModelConfig):
     # 'fourier' (a learned linear map of Fourier features of row, column,
     # radius and dicing phase, plus a per-vertex residual).
     vertex_embedding: str = 'table'
+
+    # Put each segment's endpoint nearer the robot first (ties by vertex
+    # index). The data's endpoint order is arbitrary, and Floorist spends
+    # ~14 % of its loss on it.
+    canonical_endpoints: bool = False
 
     image_encoder: ImageEncoderConfig
     decoder:       DecoderConfig
