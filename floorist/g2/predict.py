@@ -1,3 +1,4 @@
+import argparse
 import logging
 from base64 import urlsafe_b64encode
 from hashlib import sha256
@@ -12,11 +13,12 @@ import torch
 import torch.backends.cuda
 from tqdm import tqdm
 
-from .. import figcon, stats
-from ..types import Example
+from .. import stats
+from ..config import Config, FlooristConfig, parse_args
+from ..types import MODALITY_FIELDS, Example
 from . import svg
 from .loader import (BoundsCheckError, check_within_range,
-                     exrefs_to_batches_iter)
+                     expand_dataset_spec, exrefs_to_batches_iter)
 from .sample import sample
 
 log = logging.getLogger(__name__)
@@ -27,65 +29,38 @@ def main(args=None) -> None:
     np.set_printoptions(linewidth=200, precision=1)
     torch.set_printoptions(linewidth=200, precision=1)
 
-    figcon.install()
+    parser = argparse.ArgumentParser(description='Sample predictions for each item of DIRs, '
+                                     'and store them as output_test_<model hash> in DIR.')
+    parser.add_argument('dirs', nargs='*', metavar='DIR',
+                        help='sample directories (default: dataset.paths)')
+    parser.add_argument('--top-p', type=float, default=0.8, help='nucleus/top-p sampling probability')
+    parser.add_argument('--print-timings', action='store_true', help='print timings')
+    parser.add_argument('--suffix', default='', help='suffix for the output segments key')
+    cfg, ns = parse_args(args, parser=parser)
 
-    import config
+    if not isinstance(cfg.model, FlooristConfig):
+        parser.error(f'model {cfg.global_.model} is not a floorist model')
 
     gridmap_key = 'gridmap_cells'
     scale_key   = 'gridmap_scale'
 
-    config.model_filename     = './model.pt'
-    config.modalities         = {'context_segments', 'context_gridmap', 'target_segments'}
-    config.modality_field_map = {'target_segments':  'predict_segments',
-                                 'target_gridmap':   'target_gridmap',
-                                 'context_segments': 'input_segments',
-                                 'context_gridmap':  'gridmap_cells'}
-    config.print_timings        = False
-    config.top_p                = 0.8
-    config.suffix               = ''
+    dataset_spec   = expand_dataset_spec(ns.dirs or cfg.dataset.paths)
+    model_filename = cfg.training.model_filename
+    print_timings  = ns.print_timings
+    suffix         = ns.suffix
 
-    figcon.autoload()
+    predict_segments_key = MODALITY_FIELDS['target_segments']
+    input_segments_key   = MODALITY_FIELDS['context_segments']
 
-    figcon.update_from_args(r"""
-    device                  DEV  train on CUDA or CPU.
-    dtype                   DT   dtype name
-    image_encoder           M    model of image encoder
-    embed_dim               N    embedding size
-    validation_split        PCT  training/validation split percentage \in [0, 1]
-    image_format            DIM  image format specification
-    batch_size              N    batch size in examples
-    learning_rate           ETA  gradient step size
-    dataset_spec            DS   dataset specification
-    re_zero                 Y/N  use rezero for transformer decoder and mlp mixer
-    top_p                   PERC Nucleus/top-p sampling percentage
-    print_timings           Y/N  print timings init
-    suffix                  TEXT Suffix for the output segments key
-    comment                 TEXT annotate this run with TEXT
-    """.strip().splitlines(), args=args)
-
-    from config import (dataset_scale, dataset_spec, device, dtype,
-                        embedding_scale, modality_field_map, model_filename,
-                        print_timings, suffix)
-
-    opts: dict[str, object]
-    for opts in [config.trafo_layer_opts, config.mlp_mixer_opts, config.vit_opts]:  # type: ignore
-        opts['dropout'] = 0.0
-
-    predict_segments_key = modality_field_map['target_segments']
-    input_segments_key   = modality_field_map['context_segments']
-
-    if isinstance(config.device, str):
-        device = config.device = torch.device(device)
-
-    if isinstance(config.dtype, str):
-        dtype = config.dtype  = getattr(torch, dtype)
+    device = cfg.device
+    dtype  = cfg.dtype
 
     if device.type == 'cuda' and print_timings:
         stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
         stats.post_time_hooks.append(lambda: torch.cuda.synchronize())
 
-    dataset_scale_np = np.broadcast_to(dataset_scale, (2,))
-    embedding_scale_np = np.broadcast_to(embedding_scale, (2,))
+    dataset_scale_np = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
+    embedding_scale_np = np.broadcast_to(cfg.dataset.embedding_scale, (2,))
 
     model_bytes = Path(model_filename).read_bytes()
     model_hash = sha256(model_bytes).digest()
@@ -95,7 +70,8 @@ def main(args=None) -> None:
     log.info('model name: %s', model_name)
 
     from .model import model_from_config
-    model = model_from_config()
+    model = model_from_config(cfg.model, max_batch_size=cfg.training.batch_size,
+                              device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
     model.eval()
 
@@ -131,7 +107,7 @@ def main(args=None) -> None:
 
         items: list[dict[str, np.ndarray]] = []
 
-        for i, pred in enumerate(_predict(index, model)):
+        for i, pred in enumerate(_predict(index, model, cfg, top_p=ns.top_p)):
 
             assert pred.context.segments is not None
             assert pred.target.segments is not None
@@ -156,16 +132,18 @@ def main(args=None) -> None:
 
 
 @torch.no_grad()
-def _predict(index, model) -> Iterator[Example[np.ndarray]]:
+def _predict(index, model, cfg: Config, *, top_p) -> Iterator[Example[np.ndarray]]:
 
-    from config import batch_size, max_num_segments_embed, top_p
+    assert isinstance(cfg.model, FlooristConfig)
+    batch_size = cfg.training.batch_size
+    max_num_segments_embed = cfg.model.max_num_segments_embed
 
     num_items = index['num_items']
     num_batches = (num_items + batch_size - 1) // batch_size
 
     exrefs = ((index, entry) for entry in stackarrs.iter_entries(index))
 
-    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size)
+    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size, device=cfg.device, dtype=cfg.dtype)
 
     batches = iter(tqdm(batches, unit='item', total=num_batches, unit_scale=batch_size, smoothing=0.1))
 

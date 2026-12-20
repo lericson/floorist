@@ -81,9 +81,7 @@ def sample_rotation_matrix(**kw):
     return R_perm @ R_sign
 
 
-def jitter(example: Example[torch.Tensor], *, dtype) -> Example[torch.Tensor]:
-
-    from config import mask_windows
+def jitter(example: Example[torch.Tensor], *, dtype, mask_windows=False) -> Example[torch.Tensor]:
 
     ctx = example.context.copy()
     tgt = example.target.copy()

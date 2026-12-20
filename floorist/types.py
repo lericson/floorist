@@ -11,6 +11,12 @@ Matching: TypeAlias = Literal['optimal', 'diagonal', 'direct']
 Modality: TypeAlias = Literal['context_segments', 'context_gridmap',
                               'target_segments', 'target_gridmap']
 
+# Stacked array field that holds each modality
+MODALITY_FIELDS: dict[Modality, str] = {'target_segments':  'predict_segments',
+                                        'target_gridmap':   'target_gridmap',
+                                        'context_segments': 'input_segments',
+                                        'context_gridmap':  'gridmap_cells'}
+
 
 class ExampleItem(TypedDict, total=False):
     item_num:         np.ndarray
@@ -122,14 +128,12 @@ class Example(Generic[ArrayTypeA]):
     @classmethod
     def from_item(cls, item: dict[str, ArrayTypeA]) -> Example[ArrayTypeA]:
 
-        from config import modality_field_map
-
-        ctx_image_field = modality_field_map['context_gridmap']
-        ctx_segs_field  = modality_field_map['context_segments']
+        ctx_image_field = MODALITY_FIELDS['context_gridmap']
+        ctx_segs_field  = MODALITY_FIELDS['context_segments']
         ctx = cls.Modalities.from_item(item, image_key=ctx_image_field, segments_key=ctx_segs_field)
 
-        tgt_image_field = modality_field_map['target_gridmap']
-        tgt_segs_field  = modality_field_map['target_segments']
+        tgt_image_field = MODALITY_FIELDS['target_gridmap']
+        tgt_segs_field  = MODALITY_FIELDS['target_segments']
         tgt = cls.Modalities.from_item(item, image_key=tgt_image_field, segments_key=tgt_segs_field)
 
         return cls(context=ctx, target=tgt)

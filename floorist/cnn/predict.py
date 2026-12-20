@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import logging
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
@@ -16,14 +17,15 @@ import torch
 from PIL import Image
 from tqdm import tqdm
 
-from .. import figcon, stats
+from .. import stats
+from ..config import CNNConfig, Config, parse_args
 from ..g2 import svg
-from ..g2.loader import ExampleRef, exrefs_to_batches_iter
+from ..g2.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
 from ..g2.marching_square import march_stack
 from ..lisa.located_grid import LocatedGrid
 from ..lisa.occupancy_grid import OccupancyGrid
 from ..polylines import dedupe
-from ..types import Example
+from ..types import MODALITY_FIELDS, Example, Modality
 
 log = logging.getLogger(__package__)
 
@@ -63,46 +65,28 @@ def main() -> None:
     np.set_printoptions(linewidth=200, precision=1)
     torch.set_printoptions(linewidth=200, precision=1)
 
-    figcon.install()
+    parser = argparse.ArgumentParser(description='Predict gridmaps for each item of DIRs, '
+                                     'and store them as *_test_<model hash> in DIR.')
+    parser.add_argument('dirs', nargs='*', metavar='DIR',
+                        help='sample directories (default: dataset.paths)')
+    parser.add_argument('--print-timings', action='store_true', help='print timings')
+    cfg, ns = parse_args(parser=parser)
 
-    import config
-    config.model_filename     = './model.pt'
-    config.modality_field_map = {'target_segments':  'predict_segments',
-                                 'target_gridmap':   'target_gridmap',
-                                 'context_segments': 'input_segments',
-                                 'context_gridmap':  'gridmap_cells'}
-    config.print_timings        = False
-
-    figcon.load()
-
-    figcon.update_from_args(r"""
-    device                  DEV  train on CUDA or CPU.
-    dtype                   DT   dtype name
-    image_encoder           MD   model of image encoder
-    image_format            DIM  image format specification
-    batch_size              NUM  batch size in examples
-    out_dir                 DIR  store weights in DIR and load if possible
-    print_timings           Y/N  print timings init
-    dataset_spec            DS   dataset specification
-    comment                 TEXT annotate this run with TEXT
-    """.strip().splitlines())
+    if not isinstance(cfg.model, CNNConfig):
+        parser.error(f'model {cfg.global_.model} is not a cnn model')
 
     # We need all of these for both predicting and visualizing
-    config.modalities = {'context_gridmap', 'context_segments',
-                         'target_gridmap', 'target_segments'}
+    modalities: set[Modality] = {'context_gridmap', 'context_segments',
+                                 'target_gridmap', 'target_segments'}
 
-    #dtype = torch.float32
+    dataset_spec   = expand_dataset_spec(ns.dirs or cfg.dataset.paths)
+    model_filename = cfg.training.model_filename
+    print_timings  = ns.print_timings
 
-    from config import (dataset_scale, dataset_spec, device, dtype, modalities,
-                        modality_field_map, model_filename, print_timings)
+    dataset_scale_np = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
 
-    dataset_scale_np = np.broadcast_to(dataset_scale, (2,))
-
-    if isinstance(config.device, str):
-        device = config.device = torch.device(device)
-
-    if isinstance(config.dtype, str):
-        dtype = config.dtype  = getattr(torch, dtype)
+    device = cfg.device
+    dtype  = cfg.dtype
 
     if device.type == 'cuda' and print_timings:
         stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
@@ -116,11 +100,11 @@ def main() -> None:
     log.info('model name: %s', model_name)
 
     from .model import cnn_from_config
-    model = cnn_from_config().to(device=device, dtype=dtype)
+    model = cnn_from_config(cfg.model).to(device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device))
     model.eval()
 
-    fields = {modality_field_map[m] for m in modalities}
+    fields = {MODALITY_FIELDS[m] for m in modalities}
 
     for i, path in enumerate(map(Path, dataset_spec[::-1])):
 
@@ -142,7 +126,7 @@ def main() -> None:
 
         items = []
 
-        for i, pred in enumerate(_predict(index, model)):
+        for i, pred in enumerate(_predict(index, model, cfg)):
 
             assert pred.item_num == i
 
@@ -181,11 +165,14 @@ def main() -> None:
 
 
 @torch.no_grad()
-def _predict(index, model) -> Iterable[Prediction]:
+def _predict(index, model, cfg: Config) -> Iterable[Prediction]:
 
-    from config import batch_size, dataset_scale, image_shape, device, dtype
+    batch_size  = cfg.training.batch_size
+    image_shape = cfg.dataset.image_shape
+    device      = cfg.device
+    dtype       = cfg.dtype
 
-    dataset_scale_np = np.broadcast_to(dataset_scale, (2,))
+    dataset_scale_np = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
     dataset_scale_half_th = torch.as_tensor(dataset_scale_np / 2, dtype=dtype, device=device)
 
     num_items = index['num_items']
@@ -194,7 +181,8 @@ def _predict(index, model) -> Iterable[Prediction]:
 
     exrefs = iter(tqdm(exrefs, unit='item', total=num_items, smoothing=0.1))
 
-    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size, use_jitter=False)
+    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size, device=device, dtype=dtype,
+                                     use_jitter=False)
 
     lg = LocatedGrid([],
                      origin_xy=np.r_[0.0, 0.0],

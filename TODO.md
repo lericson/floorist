@@ -59,11 +59,11 @@ The datasets would go in a separate Hub *dataset* repo, if the license allows it
 
 What the mixin requires of the code:
 
-- [ ] **The model must be constructible from plain kwargs.** Today every
-      `*_from_config()` does `from config import ...` from a global module that
-      `figcon` installs in `sys.modules`. Refactor into a `FlooristConfig`
-      dataclass that is passed to `__init__`. The mixin serialises the init
-      kwargs to `config.json`.
+- [ ] **The model must be constructible from plain kwargs.** `model_from_config()`
+      now takes a `FlooristConfig` (`floorist/config.py`), which
+      `config.to_dict()` and `config.from_dict()` turn into a plain dict and
+      back. Still to do: a `PyTorchModelHubMixin` wrapper whose `__init__` takes
+      that dict, so the mixin can serialise it to `config.json`.
 - [ ] Save weights as safetensors, not `model.pt` pickles. Drop non-trainable
       constants (`mask`, `ind_i`, `ind_j`, `vertex_grid_inds*`) from the state dict
       by making them non-persistent buffers or computing them on the fly.

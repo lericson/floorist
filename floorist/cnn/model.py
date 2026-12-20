@@ -1,3 +1,4 @@
+from math import isqrt
 from typing import Mapping
 
 import torch
@@ -5,6 +6,7 @@ from torch import nn
 from torch.nn import functional as F
 from torchvision.models._api import get_model, register_model  # type: ignore[import-untyped]
 
+from ..config import CNNConfig
 from ..g2 import model, vit
 from ..types import Batch, Loss
 
@@ -77,10 +79,10 @@ def resnet101_dilate(num_classes, **kw):
 
 @register_model()
 def vit_l_11_diy(num_classes, weights=None, **kw):
-    from config import image_shape
     from torchvision.models.vision_transformer import VisionTransformer  # type: ignore[import-untyped]
-    h, w, c = image_shape
-    assert h == w
+    # One class per pixel of a square image
+    h = isqrt(num_classes)
+    assert h*h == num_classes
 
     return VisionTransformer(
         num_classes=num_classes,
@@ -94,21 +96,26 @@ def vit_l_11_diy(num_classes, weights=None, **kw):
     )
 
 
-def _decoder_from_config(nbits) -> nn.Module:
-    from config import image_encoder, image_shape
-    h, w, c = image_shape
+def _decoder_from_config(cfg: CNNConfig, nbits) -> nn.Module:
+    assert cfg.image_shape is not None
+    h, w, c = cfg.image_shape
+    image_encoder = cfg.backbone
 
     if image_encoder == 'diy':
         from .diy import MegaModel
         return MegaModel(nbits)
     elif image_encoder == 'diy_vit':
-        from config import embed_dim, re_zero, vit_opts
+        assert cfg.vit is not None
         return ViTEncoderDecoder(image_size=(h, w),
                                  in_channels=nbits,
                                  out_channels=1,
-                                 embed_dim=embed_dim,
-                                 re_zero=re_zero,
-                                 **vit_opts)
+                                 embed_dim=cfg.embed_dim,
+                                 re_zero=cfg.re_zero,
+                                 patch_size=cfg.vit.patch_size,
+                                 num_layers=cfg.vit.num_layers,
+                                 num_heads=cfg.vit.num_heads,
+                                 hidden_dim=cfg.vit.hidden_dim,
+                                 dropout=cfg.vit.dropout)
     elif image_encoder == 'unet':
         from .unet import UNet
         return UNet(nbits, 1)
@@ -126,7 +133,7 @@ def _decoder_from_config(nbits) -> nn.Module:
         return Adapter(backbone, nbits, h, w)
 
 
-def cnn_from_config() -> CNN:
+def cnn_from_config(cfg: CNNConfig) -> CNN:
     nbits = 4
-    decoder = _decoder_from_config(nbits)
+    decoder = _decoder_from_config(cfg, nbits)
     return CNN(decoder, nbits)

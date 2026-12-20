@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import argparse
 import logging
+import shlex
+import sys
 from contextlib import contextmanager
 from os import fspath
 from pathlib import Path
@@ -14,10 +17,10 @@ from floorist.utils import divisible
 from torch import optim
 from tqdm import tqdm
 
-from .. import figcon
+from ..config import CNNConfig, FlooristConfig, parse_args
 from ..types import Batch, Example, Modality
 from . import svg, ts
-from .loader import batch_iters_from_config
+from .loader import batch_iters_from_config, expand_dataset_spec
 from .print_module_tree import print_module_tree
 from .sample import sample
 
@@ -61,14 +64,12 @@ def test_time_travel(x, f):
             raise SystemExit
 
 
-def _sample_segments(model, batch: Batch, filename: str) -> None:
+def _sample_segments(model, batch: Batch, filename: str, *, dataset_scale, max_num_segments) -> None:
 
-    import config
-
-    dataset_scale = np.broadcast_to(config.dataset_scale, (2,))
+    dataset_scale = np.broadcast_to(dataset_scale, (2,))
 
     sample_segments = sample(model, batch.contexts,
-                             max_num_segments=config.max_num_segments_embed)
+                             max_num_segments=max_num_segments)
 
     for i, (ex, samp_segs) in enumerate(zip(batch.unzip(), sample_segments)):
 
@@ -119,105 +120,84 @@ def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
             im.save(filename.format(i=i, ext=ext))
 
 
-def main() -> None:
+def main(args=None) -> None:
 
     np.set_printoptions(linewidth=200, precision=1)
     torch.set_printoptions(linewidth=200, precision=1)
 
-    figcon.load()
+    parser = argparse.ArgumentParser(description='Train a model. Writes config.toml, '
+                                     'loss.csv, model.pt and output/ in the current directory.')
+    parser.add_argument('dirs', nargs='*', metavar='DIR',
+                        help='sample directories (default: dataset.paths)')
+    cfg, ns = parse_args(args, parser=parser)
 
-    figcon.update_from_args(r"""
-    device                  DEV  train on CUDA or CPU.
-    dtype                   DT   dtype name
-    image_encoder           MD   model of image encoder
-    embed_dim               NUM  embedding size
-    validation_split        PCT  training/validation split percentage \in [0, 1]
-    image_format            DIM  image format specification
-    batch_size              NUM  batch size in examples
-    learning_rate           ETA  gradient step size
-    training_steps          STEP number of training steps until termination
-    start_step              STEP step to start from (for plotting)
-    sample_steps            STEP sample network every N steps
-    report_steps            STEP write loss CSV row every N steps
-    validate_steps          STEP run validation set every N steps
-    save_steps              STEP save model every N steps
-    out_dir                 DIR  store weights in DIR and load if possible
-    dataset_spec            DS   dataset specification
-    timings_steps           STEP print execution times
-    detect_anomalies        Y/N  torch gradient anomaly detection
-    dump_parameters         Y/N  dump parameters and their sizes
-    re_zero                 Y/N  use rezero for transformer decoder and mlp mixer
-    load                    Y/N  load state dict from ./model.pt
-    comment                 TEXT annotate this run with TEXT
-    """.strip().splitlines())
+    paths = expand_dataset_spec(ns.dirs or cfg.dataset.paths)
+    cfg   = cfg.replace(dataset={'paths': list(map(str, paths))})
 
-    figcon.dump(save_file='config_dump.py')
+    header = f'Resolved config of {shlex.join(sys.argv)}\nRerun with --config=config.toml'
+    cfg.save('config.toml', header=header)
+    print(cfg.dumps(header=header))
 
-    #dtype = torch.float32
-
-    import config
-    from config import (accumulate_steps, device, dtype, ema_alpha,
-                        learning_rate, modalities, num_sample_batches,
-                        num_validate_batches, report_steps, sample_steps,
-                        save_steps, start_step, timings_steps, training_steps,
-                        validate_steps)
-
-    target_modalities: set[Modality] = set(modalities) & {'target_segments', 'target_gridmap'}
-    assert len(target_modalities) == 1
-    target_modality = next(iter(target_modalities))
-    del target_modalities
-
-    if isinstance(config.device, str):
-        device = config.device = torch.device(device)
-
-    if isinstance(config.dtype, str):
-        dtype = config.dtype  = getattr(torch, dtype)
+    training = cfg.training
+    device   = cfg.device
+    dtype    = cfg.dtype
 
     lt     = ts.TS()
     at     = ts.TS()
-    lt_ema = ts.EMA(alpha=ema_alpha)
+    lt_ema = ts.EMA(alpha=training.ema_alpha)
     lv     = ts.TS()
     av     = ts.TS()
 
-    if device.type == 'cuda' and timings_steps:
+    if device.type == 'cuda' and training.timings_steps:
         stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
         stats.post_time_hooks.append(lambda: torch.cuda.synchronize())
 
-    if target_modality == 'target_segments':
+    target_modality: Modality
+    if isinstance(cfg.model, FlooristConfig):
         from .model import model_from_config
-        model = model_from_config()
-    elif target_modality == 'target_gridmap':
+        target_modality = 'target_segments'
+        model = model_from_config(cfg.model, max_batch_size=training.batch_size,
+                                  device=device, dtype=dtype)
+    elif isinstance(cfg.model, CNNConfig):
         from ..cnn.model import cnn_from_config
-        model = cnn_from_config().to(device=device, dtype=dtype)
+        target_modality = 'target_gridmap'
+        model = cnn_from_config(cfg.model).to(device=device, dtype=dtype)
     else:
-        raise ValueError(target_modality)
+        raise ValueError(cfg.model)
 
-    if config.load:
-        model.load_state_dict(torch.load(config.model_filename, map_location=device), strict=False)
+    if training.load:
+        model.load_state_dict(torch.load(training.model_filename, map_location=device), strict=False)
 
-    if config.dump_parameters:
+    if training.dump_parameters:
         print_module_tree(model, max_depth=30)
 
-    if config.detect_anomalies:
+    if training.detect_anomalies:
         log.warning('autograd anomaly detection enabled')
 
-    torch.autograd.set_detect_anomaly(config.detect_anomalies)
+    torch.autograd.set_detect_anomaly(training.detect_anomalies)
 
-    optimizer = optim.AdamW(model.parameters(), lr=learning_rate)
+    optimizer = optim.AdamW(model.parameters(), lr=training.learning_rate)
     #optimizer = optim.Adam(model.parameters(), lr=learning_rate, amsgrad=True)
     #scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.8, patience=1000)
 
     step_iter: Iterable[int]
-    step_iter = range(start_step, training_steps)
-    step_iter = tqdm(step_iter, unit='batch', initial=start_step, total=training_steps)
+    step_iter = range(training.start_step, training.training_steps)
+    step_iter = tqdm(step_iter, unit='batch', initial=training.start_step, total=training.training_steps)
 
-    assert not report_steps or divisible(validate_steps, report_steps)
+    accumulate_steps = training.accumulate_steps
+    report_steps     = training.report_steps
+    sample_steps     = training.sample_steps
+    save_steps       = training.save_steps
+    timings_steps    = training.timings_steps
+    validate_steps   = training.validate_steps
 
     #torch.backends.cuda.matmul.allow_tf32 = True
     #torch.backends.cudnn.benchmark = True
     #torch.backends.cudnn.allow_tf32 = True
 
-    train_batches, validate_batches = batch_iters_from_config()
+    train_batches, validate_batches, num_batches = batch_iters_from_config(cfg)
+    num_validate_batches = min(num_batches, training.num_validate_batches)
+    num_sample_batches   = min(num_batches, training.num_sample_batches)
 
     start_time = clock()
 
@@ -256,12 +236,14 @@ def main() -> None:
                     filename.parent.mkdir(exist_ok=True)
                     batch = next(validate_batches)
                     if target_modality == 'target_segments':
-                        _sample_segments(model, batch, filename=fspath(filename))
+                        _sample_segments(model, batch, filename=fspath(filename),
+                                         dataset_scale=cfg.dataset.dataset_scale,
+                                         max_num_segments=cfg.model.max_num_segments_embed)
                     elif target_modality == 'target_gridmap':
                         _sample_gridmaps(model, batch, filename=fspath(filename))
 
         if 0 < step and divisible(step, save_steps):
-            torch.save(model.state_dict(), config.model_filename)
+            torch.save(model.state_dict(), training.model_filename)
 
         lr = float(optimizer.param_groups[0]['lr'])
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Semaphore
@@ -10,7 +11,7 @@ import torch
 from flask import Flask, request, make_response
 from flask.typing import ResponseReturnValue, RouteCallable
 
-from .. import figcon
+from ..config import Config, FlooristConfig, parse_args
 from ..lisa.occupancy_grid import OccupancyGrid
 from ..types import Batch, Example
 from .model import model_from_config
@@ -23,6 +24,7 @@ app.add_url_rule('/', endpoint='index', view_func=lambda: app.send_static_file('
 map_path = Path(app.root_path) / static_dirname
 
 model = None
+cfg: Config
 
 symbols = {b'*'[0]: OccupancyGrid.UNKNOWN,
            b'@'[0]: OccupancyGrid.OCCUPIED,
@@ -34,12 +36,12 @@ symbol_lut[list(symbols.keys())] = list(symbols.values())
 
 
 def recover_segments(ogm_cells: torch.Tensor) -> torch.Tensor:
-    from config import dataset_scale, device, dtype
-
-    from .annotate_ms import (LocatedGrid, dedupe, dice_grid, order_segments,
+    from .annotate_ms import (Grids, LocatedGrid, dedupe, order_segments,
                               recover_all, sort_vertices, split_along)
+    device, dtype = cfg.device, cfg.dtype
+    dice_grid     = Grids.from_dataset(cfg.dataset).dice_grid
     ogm_cells     = ogm_cells.clone()
-    ogm_scale     = torch.as_tensor(np.broadcast_to(dataset_scale, (2,)))
+    ogm_scale     = torch.as_tensor(np.broadcast_to(cfg.dataset.dataset_scale, (2,)))
     ogm_scale_th  = torch.as_tensor(ogm_scale/2.0, dtype=dtype, device=device)
     recovered = recover_all(ogm_cells[None], ogm_scale_th)[0]
 
@@ -81,7 +83,7 @@ def generate() -> ResponseReturnValue:
 
     assert lines[0] == b'TILE MAP'
 
-    from config import device, dtype
+    device, dtype = cfg.device, cfg.dtype
 
     top_p = np.clip(float(request.args.get('top_p', 1.0)), 0.0, 1.0)
     temp  = np.clip(float(request.args.get('temp', 1.0)), 1e-4, 100.0)
@@ -106,13 +108,11 @@ def generate() -> ResponseReturnValue:
 
 
 @app.route('/config.json')
-def config() -> ResponseReturnValue:
-    from config import dataset_scale, image_shape
-
+def config_json() -> ResponseReturnValue:
     from ..lisa.sampler import lidar_from_config
-    lidar = lidar_from_config()
-    H, W, _ = image_shape
-    H_per_s, W_per_s = dataset_scale
+    lidar = lidar_from_config(cfg.sampler)
+    H, W, _ = cfg.dataset.image_shape
+    H_per_s, W_per_s = cfg.dataset.dataset_scale
     return {'H': H,
             'W': W,
             'H_per_s': H_per_s*1000,
@@ -170,41 +170,26 @@ def add_cors(response):
 
 def main(args=None) -> None:
 
-    figcon.autoload()
+    parser = argparse.ArgumentParser(description='Serve an interactive demo of the model '
+                                     'in training.model_filename.')
+    parser.add_argument('--debug', action=argparse.BooleanOptionalAction, default=True,
+                        help='Flask debug mode')
+    parser.add_argument('--host', default='127.0.0.1', help='bind to HOST')
+    parser.add_argument('--port', default=8000, type=int, help='bind to PORT')
 
-    figcon.setdefault('debug', True)
-    figcon.setdefault('host', '127.0.0.1')
-    figcon.setdefault('port', 8000)
+    global cfg, model
+    cfg, ns = parse_args(args, parser=parser)
+    print(cfg.dumps())
 
-    figcon.update_from_args(r"""
-    device                  DEV  train on CUDA or CPU.
-    dtype                   DT   dtype name
-    image_encoder           M    model of image encoder
-    embed_dim               N    embedding size
-    image_format            DIM  image format specification
-    re_zero                 Y/N  use rezero for transformer decoder and mlp mixer
-    debug                   Y/N  Debug mode on/off
-    host                    HOST Bind to HOST
-    port                    HOST Bind to PORT
-    """.strip().splitlines(), args=args)
+    if not isinstance(cfg.model, FlooristConfig):
+        parser.error(f'model {cfg.global_.model} is not a floorist model')
 
-    figcon.dump()
-
-    import config
-
-    if isinstance(config.device, str):
-         config.device = torch.device(config.device)
-
-    if isinstance(config.dtype, str):
-        config.dtype  = getattr(torch, config.dtype)
-
-    from config import debug, device, host, model_filename, port
-    global model
-    model = model_from_config()
+    model = model_from_config(cfg.model, max_batch_size=cfg.training.batch_size,
+                              device=cfg.device, dtype=cfg.dtype)
     model.eval()
-    model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
+    model.load_state_dict(torch.load(cfg.training.model_filename, map_location=cfg.device), strict=True)
 
-    app.run(host=host, port=port, debug=debug)
+    app.run(host=ns.host, port=ns.port, debug=ns.debug)
 
 
 if __name__ == '__main__':

@@ -10,7 +10,6 @@ import numpy as np
 from scipy.spatial import distance_matrix
 
 from . import stats
-from config import cluster_points_dist, trim_min_cost
 from .floorplans import FloorPlan, lines_to_path
 from .polylines import (cut_segments, dedupe, distance_lines_points,
                         find_outlines, graph_to_segments, merge_nearby_points,
@@ -35,16 +34,18 @@ class Extract:
     windows_exterior: SegmentsArray = field(repr=False)
 
 
-def extract_segments(fplan: FloorPlan, *, transparency=True, clean=True) -> Extract:
+def extract_segments(fplan: FloorPlan, *, cluster_points_dist, trim_min_cost,
+                     transparency=True, clean=True) -> Extract:
 
     lines   = find_segs(fplan, kinds=set())
     walls   = find_segs(fplan, kinds={'~portal'})
     windows = find_segs(fplan, kinds={'window'})
 
     if clean:
-        lines   = cleaned_segments(lines)
-        walls   = cleaned_segments(walls)
-        windows = cleaned_segments(windows)
+        kw = dict(cluster_points_dist=cluster_points_dist, trim_min_cost=trim_min_cost)
+        lines   = cleaned_segments(lines,   **kw)
+        walls   = cleaned_segments(walls,   **kw)
+        windows = cleaned_segments(windows, **kw)
         windows = realign_windows(windows, walls)
 
     outlines = [segments_view(outline) for outline in find_outlines(lines)]
@@ -68,7 +69,7 @@ def find_segs(fplan: FloorPlan, *, kinds) -> SegmentsArray:
 
 
 @stats.measure_func
-def cleaned_segments(segs):
+def cleaned_segments(segs, *, cluster_points_dist, trim_min_cost):
 
     if segs.shape[0] == 0:
         return segs.reshape(0, 2, 2)

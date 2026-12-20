@@ -9,6 +9,8 @@ from floorist import stats
 from torch import nn
 from torch.nn.parameter import Parameter
 
+from ..config import (DecoderConfig, FlooristConfig, MLPMixerConfig,
+                      PixelDownsamplerConfig, ViTConfig)
 from ..types import Batch, Loss, Matching, Modality
 from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
                     ImageEmbedding, SegmentsEmbedding)
@@ -245,45 +247,50 @@ class ViTEncoder(nn.Module):
         return tokens
 
 
-def encoder_from_config() -> nn.Module:
-
-    from config import embed_dim, image_encoder, image_shape, re_zero
+def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
 
     from ..lisa.occupancy_grid import OccupancyGrid
+
+    assert cfg.image_shape is not None
+    enc = cfg.image_encoder
 
     #nbits = int(max(OccupancyGrid.values)).bit_length()
     nbits = 4
     bit_chroma = BitChromatization(nbits=nbits)
-    im_h, im_w, im_c = image_shape
+    im_h, im_w, im_c = cfg.image_shape
 
-    if image_encoder == 'pixel_downsampler':
+    if isinstance(enc, PixelDownsamplerConfig):
         max_num_pixels = 64**2
         im_emb = ImageEmbedding(pixel_vocab=OccupancyGrid.values,
-                                im_shape=image_shape,
-                                embed_dim=embed_dim,
+                                im_shape=cfg.image_shape,
+                                embed_dim=cfg.embed_dim,
                                 max_num_pixels=max_num_pixels)
         return PixelDownsamplerEncoder(im_emb)
 
     layers: list[nn.Module] = [bit_chroma]
 
-    if image_encoder == 'mlp_mixer':
-        from config import mlp_mixer_opts
+    if isinstance(enc, MLPMixerConfig):
         layers.append(MLPMixerEncoder(image_size=(im_h, im_w),
                                       channels=nbits,
-                                      re_zero=re_zero,
-                                      dim=embed_dim,
-                                      **mlp_mixer_opts))
+                                      re_zero=cfg.re_zero,
+                                      dim=cfg.embed_dim,
+                                      patch_size=enc.patch_size,
+                                      depth=enc.depth,
+                                      dropout=enc.dropout))
 
-    elif image_encoder == 'vit':
-        from config import vit_opts
+    elif isinstance(enc, ViTConfig):
         layers.append(ViTEncoder(image_size=(im_h, im_w),
                                  channels=nbits,
-                                 embed_dim=embed_dim,
-                                 re_zero=re_zero,
-                                 **vit_opts))
+                                 embed_dim=cfg.embed_dim,
+                                 re_zero=cfg.re_zero,
+                                 patch_size=enc.patch_size,
+                                 num_layers=enc.num_layers,
+                                 num_heads=enc.num_heads,
+                                 hidden_dim=enc.hidden_dim,
+                                 dropout=enc.dropout))
 
     else:
-        raise ValueError(image_encoder)
+        raise ValueError(enc)
 
     #if mask_windows:
     #    window_mask = BitMasker(~OccupancyGrid.WINDOW)
@@ -307,8 +314,8 @@ class TransformerDecoder(nn.Module):
         return self.norm(output)
 
 
-def decoder_from_config(*, max_seq_len, dtype=None) -> TransformerDecoder:
-    from config import batch_size, device, embed_dim, re_zero
+def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, max_seq_len,
+                        max_batch_size, device=None, dtype=None) -> TransformerDecoder:
 
     #if re_zero:
     #    from .trafo import RZTXDecoderLayer as DecoderLayer
@@ -321,14 +328,14 @@ def decoder_from_config(*, max_seq_len, dtype=None) -> TransformerDecoder:
     norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
     #x = dropout(alpha*multihead_attention(layer_norm(x), dropout_rate=0.))
 
-    from config import trafo_layer_opts, trafo_num_layers
     def layer_fn():
         return DecoderLayer(d_model=embed_dim, batch_first=True,
                             re_zero=re_zero, device=device, dtype=dtype,
-                            max_batch_size=batch_size, max_seq_len=max_seq_len,
-                            **trafo_layer_opts)
+                            max_batch_size=max_batch_size, max_seq_len=max_seq_len,
+                            nhead=cfg.nhead, activation=cfg.activation,
+                            dim_feedforward=cfg.dim_feedforward, dropout=cfg.dropout)
 
-    return TransformerDecoder(layer_fn, trafo_num_layers, norm)
+    return TransformerDecoder(layer_fn, cfg.num_layers, norm)
 
 
 TensorTransform: TypeAlias = Callable[[torch.Tensor], torch.Tensor]
@@ -600,34 +607,40 @@ class AutoRegressiveModel(nn.Module):
         return super().load_state_dict(state_dict, strict=strict)
 
 
-def segment_embedding_from_config():
-    from config import (device, dtype, embed_dim, embedding_scale,
-                        max_num_segments_embed, vertex_grid_size)
+def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=None):
 
-    vertex_grid_size = np.broadcast_to(vertex_grid_size, (2,))
-    embedding_scale  = np.broadcast_to(embedding_scale,  (2,))
+    assert cfg.vertex_grid_size is not None and cfg.embedding_scale is not None
+
+    vertex_grid_size = np.broadcast_to(cfg.vertex_grid_size, (2,))
+    embedding_scale  = np.broadcast_to(cfg.embedding_scale,  (2,))
 
     return SegmentsEmbedding(torch.tensor(embedding_scale, dtype=dtype, device=device),
                              vertex_grid_size=vertex_grid_size,
-                             max_num_segments=max_num_segments_embed,
-                             embed_dim=embed_dim)
+                             max_num_segments=cfg.max_num_segments_embed,
+                             embed_dim=cfg.embed_dim)
 
 
-def model_from_config() -> nn.Module:
-    from config import device, dtype, modalities, shared_segment_embedding, sliced_tensors
+def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype=None) -> nn.Module:
+    """Build the model. *max_batch_size* sizes the decoder's incremental
+    decoding cache."""
 
-    target_segemb = segment_embedding_from_config()
+    target_segemb = segment_embedding_from_config(cfg, device=device, dtype=dtype)
 
-    if not shared_segment_embedding:
-        context_segemb = segment_embedding_from_config()
+    if not cfg.shared_segment_embedding:
+        context_segemb = segment_embedding_from_config(cfg, device=device, dtype=dtype)
     else:
         context_segemb = target_segemb
 
-    transformer   = decoder_from_config(max_seq_len=target_segemb.max_num_tokens)
+    transformer   = decoder_from_config(cfg.decoder,
+                                        embed_dim=cfg.embed_dim,
+                                        re_zero=cfg.re_zero,
+                                        max_seq_len=target_segemb.max_num_tokens,
+                                        max_batch_size=max_batch_size,
+                                        device=device)
     transformer   = transformer.to(dtype=dtype, device=device)
 
-    if 'context_gridmap' in modalities:
-        image_encoder = encoder_from_config()
+    if 'context_gridmap' in cfg.modalities:
+        image_encoder = encoder_from_config(cfg)
         image_encoder = image_encoder.to(dtype=dtype, device=device)
     else:
         image_encoder = None
@@ -636,8 +649,8 @@ def model_from_config() -> nn.Module:
                                 context_segemb=context_segemb,
                                 target_segemb=target_segemb,
                                 decoder=transformer,
-                                sliced_tensors=sliced_tensors,
-                                modalities=modalities)
+                                sliced_tensors=cfg.sliced_tensors,
+                                modalities=set(cfg.modalities))
 
     model = model.to(device=device, dtype=dtype)
 

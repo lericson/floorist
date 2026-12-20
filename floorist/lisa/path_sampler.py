@@ -3,16 +3,7 @@ import logging
 import numpy as np
 from tqdm import tqdm
 
-from config import min_point_dist
-from config import max_num_points
-from config import path_len_min
-from config import path_len_max
-from config import dist_grid_shape
-from config import dist_grid_trunc_dist
-from config import wall_dist_threshold
-from config import interpolate_dist
-
-from config import interpolate_max_points
+from ..config import SamplerConfig
 from ..sample import extract_segments
 from ..sample import sample_valid_positions
 from ..sample import maximum_distance_subset
@@ -30,34 +21,35 @@ f'foo {bfs}'
 
 
 log = logging.getLogger(__name__)
-interpolate_points = [interpolate_dist]*interpolate_max_points
-assert path_len_max == interpolate_dist*interpolate_max_points
 
 
-def sample_paths(floorplan):
+def sample_paths(floorplan, cfg: SamplerConfig):
     log.info('extracting segments')
-    extract = extract_segments(floorplan, transparency=False)
+    extract = extract_segments(floorplan, transparency=False,
+                               cluster_points_dist=cfg.cluster_points_dist,
+                               trim_min_cost=cfg.trim_min_cost)
     walls = np.concatenate([extract.walls, *extract.outlines])
-    walls_norm = norm_segments(walls, scale_ij=dist_grid_shape)
+    walls_norm = norm_segments(walls, scale_ij=cfg.dist_grid_shape)
     log.info('constructing distance grid')
-    dist_grid = distance_grid(walls_norm, truncate_dist=dist_grid_trunc_dist)
-    positions = sample_positions(floorplan, dist_grid)
-    paths = shortest_paths(positions, dist_grid)
+    dist_grid = distance_grid(walls_norm, truncate_dist=cfg.dist_grid_trunc_dist)
+    positions = sample_positions(floorplan, dist_grid, cfg)
+    paths = shortest_paths(positions, dist_grid, cfg)
+    interpolate_points = [cfg.interpolate_dist]*cfg.interpolate_max_points
     paths = [interpolate_polyline(p, interpolate_points) for p in paths]
     return paths
 
 
-def sample_positions(floorplan, dist_grid):
-    points_xy = sample_valid_positions(floorplan, max_num_points)
+def sample_positions(floorplan, dist_grid, cfg: SamplerConfig):
+    points_xy = sample_valid_positions(floorplan, cfg.max_num_points)
 
     points_ij = dist_grid.ij(points_xy, dtype=np.int64)
 
     points_dist = dist_grid[points_ij[:, 0], points_ij[:, 1]]
 
-    dist_subset = wall_dist_threshold < points_dist
+    dist_subset = cfg.wall_dist_threshold < points_dist
 
     min_subset = maximum_distance_subset(points_xy[dist_subset],
-                                         min_dist=min_point_dist)
+                                         min_dist=cfg.min_point_dist)
 
     return points_ij[dist_subset][min_subset]
 
@@ -76,7 +68,7 @@ def norm_segments(segs, scale_ij):
                        scale_ij=scale_ij)
 
 
-def shortest_paths(positions, dist_grid):
+def shortest_paths(positions, dist_grid, cfg: SamplerConfig):
 
     costmap = bfs.costmap(dist_grid)
 
@@ -107,7 +99,7 @@ def shortest_paths(positions, dist_grid):
 
     paths_xy = [trim_polyline(p) for p in paths_xy]
     paths_xy = [p for p in paths_xy if 3 < len(p)]
-    paths_xy = [p for p in paths_xy if path_len_min < polyline_length(p) < path_len_max]
+    paths_xy = [p for p in paths_xy if cfg.path_len_min < polyline_length(p) < cfg.path_len_max]
 
     log.info('%d paths collected from %d possible and %d reachable',
              len(paths_xy), num_possible, num_reachable)

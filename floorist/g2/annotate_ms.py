@@ -1,13 +1,15 @@
 import argparse
 import logging
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import stackarrs
 import torch
 
-from .. import figcon, stats
+from .. import stats
+from ..config import DatasetConfig, parse_args
 from ..lisa.located_grid import LocatedGrid
 from ..lisa.occupancy_grid import OccupancyGrid
 from ..polylines import dedupe, sort_vertices, split_along, unit_grid
@@ -19,39 +21,49 @@ OG_UNKNOWN  = OccupancyGrid.UNKNOWN
 OG_OCCUPIED = OccupancyGrid.OCCUPIED
 OG_FREE     = OccupancyGrid.FREE
 
-figcon.autoload()
-import config
-from config import dicing_grid_scale, dicing_grid_size
+@dataclass(frozen=True)
+class Grids:
+    "Scales and grids to split segments along, from the dataset geometry"
+    ogm_scale:       np.ndarray
+    embedding_scale: np.ndarray
+    dice_grid:       np.ndarray
+    vertex_grid:     np.ndarray
 
-ogm_scale = np.broadcast_to(config.dataset_scale, (2,))
-*ogm_shape, im_c = config.image_shape
-assert im_c == 1
+    @classmethod
+    def from_dataset(cls, dataset: DatasetConfig) -> 'Grids':
 
-embedding_scale  = np.broadcast_to(config.embedding_scale,  [2])
-vertex_grid_size = np.broadcast_to(config.vertex_grid_size, [2])
+        ogm_scale = np.broadcast_to(dataset.dataset_scale, (2,))
+        *ogm_shape, im_c = dataset.image_shape
+        assert im_c == 1
 
-assert divisible(vertex_grid_size[0] - 1, dicing_grid_size - 1)
+        embedding_scale  = np.broadcast_to(dataset.embedding_scale,  [2])
+        vertex_grid_size = np.broadcast_to(dataset.vertex_grid_size, [2])
 
-dice_grid = dicing_grid_scale * unit_grid(dicing_grid_size) / 2
-dice_grid.flags.writeable = False
+        assert divisible(vertex_grid_size[0] - 1, dataset.dicing_grid_size - 1)
 
+        dice_grid = dataset.dicing_grid_scale * unit_grid(dataset.dicing_grid_size) / 2
+        dice_grid.flags.writeable = False
 
-# Use a slightly larger grid
-V = vertex_grid_size[0].item() + 2
-S = embedding_scale[0].item()
-vertex_grid = S * (1 + 1/V) / 2 * unit_grid(V)
-vertex_grid.flags.writeable = False
+        # Use a slightly larger grid
+        V = vertex_grid_size[0].item() + 2
+        S = embedding_scale[0].item()
+        vertex_grid = S * (1 + 1/V) / 2 * unit_grid(V)
+        vertex_grid.flags.writeable = False
+
+        return cls(ogm_scale, embedding_scale, dice_grid, vertex_grid)
 
 
 @stats.measure_func
-def filter_in_range(segs):
+def filter_in_range(segs, embedding_scale):
     in_range = np.abs(segs) < embedding_scale/2.0
     return segs[in_range.all(axis=(-2, -1))]
 
 
 @stats.measure_func
 @arguments_in_traceback
-def update_item(item):
+def update_item(item, grids: Grids):
+
+    ogm_scale = grids.ogm_scale
 
     assert np.allclose(item['gridmap_scale'][0], ogm_scale)
 
@@ -63,7 +75,7 @@ def update_item(item):
                                scale_xy=ogm_scale)
 
     recovered = item.pop('recovered')
-    recovered, target = diff(ogm, segments, recovered)
+    recovered, target = diff(ogm, segments, recovered, grids)
 
     item = item.copy()
     item['input_segments'] = recovered
@@ -73,7 +85,7 @@ def update_item(item):
 
 
 @stats.measure_func
-def diff(ogm, segments, recovered):
+def diff(ogm, segments, recovered, grids: Grids):
 
     lg = LocatedGrid([],
                      origin_xy=np.r_[0.0, 0.0],
@@ -87,8 +99,8 @@ def diff(ogm, segments, recovered):
     keep_grid = np.ones(ogm.shape, dtype=np.bool_).squeeze()
     keep_grid[0 < (ogm & OG_OCCUPIED)] = False
 
-    segsplit = split_along(segments, vertex_grid)
-    segsplit = filter_in_range(segsplit)
+    segsplit = split_along(segments, grids.vertex_grid)
+    segsplit = filter_in_range(segsplit, grids.embedding_scale)
     segsplit_ij = lg.ij(segsplit, dtype=np.int64)
 
     keep_verts = keep_grid[segsplit_ij[..., 0], segsplit_ij[..., 1]]
@@ -106,8 +118,8 @@ def diff(ogm, segments, recovered):
     target = dedupe(target)
 
     # Dice 'em
-    recovered = split_along(recovered, dice_grid)
-    target    = split_along(target,    dice_grid)
+    recovered = split_along(recovered, grids.dice_grid)
+    target    = split_along(target,    grids.dice_grid)
 
     # Split at self intersections (from dicing)
     recovered = split_along(recovered, recovered)
@@ -149,11 +161,10 @@ def recover_all(ogm_cells, scale) -> list[np.ndarray]:
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--debug', '-d', default=False, action='store_true')
 _ap.add_argument('--test-item-num', type=int, help='Test a specific item number')
-_ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu', help='Torch device')
 _ap.add_argument('dirs', nargs='+', type=Path, help='Stacked array directories to show')
 
 
-def process_dir(dirpath, device='cuda', *, chunk_size=128):
+def process_dir(dirpath, grids: Grids, device='cuda', *, chunk_size=128):
     full_index = stackarrs.load(dirpath)
     full_items = []
     num_items = full_index['num_items']
@@ -173,19 +184,19 @@ def process_dir(dirpath, device='cuda', *, chunk_size=128):
 
     for index in stackarrs.chunked_subindexes(full_index, num_items_chunk=chunk_size):
 
-        scale      = torch.as_tensor(ogm_scale/2.0, device=device)
+        scale      = torch.as_tensor(grids.ogm_scale/2.0, device=device)
         ogm_cells  = torch.tensor(index['arrays']['gridmap_cells'], device=device)
         recovereds = recover_all(ogm_cells, scale)
 
         items = stackarrs.iter_items(index)
 
-        full_items.extend([update_item(dict(item, item_num=item_num, recovered=recovered))
+        full_items.extend([update_item(dict(item, item_num=item_num, recovered=recovered), grids)
                           for item, recovered, item_num in zip(items, recovereds, item_nums)])
 
     stackarrs.save(full_index.dirpath, full_items, overwrite=True)
 
 
-def test_item_num(dirpath, item_num, device='cuda'):
+def test_item_num(dirpath, grids: Grids, item_num, device='cuda'):
 
     print('testing annotation of a specific item number')
     print('processing', dirpath)
@@ -193,24 +204,26 @@ def test_item_num(dirpath, item_num, device='cuda'):
 
     index      = stackarrs.load(dirpath)
     item       = stackarrs.entry_item(index, index['entries'][item_num])
-    scale      = torch.as_tensor(ogm_scale/2.0, device=device)
+    scale      = torch.as_tensor(grids.ogm_scale/2.0, device=device)
     ogm_cells  = torch.tensor(item['gridmap_cells'], device=device)
     [recovered] = recover_all(ogm_cells, scale)
 
-    update_item(dict(item, item_num=item_num, recovered=recovered))
+    update_item(dict(item, item_num=item_num, recovered=recovered), grids)
 
 
 @torch.no_grad()
 def main(args=None):
     import logcolor  # type: ignore[import-untyped]
-    args = _ap.parse_args(args=args)
+    cfg, args = parse_args(args, parser=_ap)
     logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
 
+    grids = Grids.from_dataset(cfg.dataset)
+
     if not args.test_item_num:
-        jobs = [(process_dir, path, args.device) for path in args.dirs]
+        jobs = [(process_dir, path, grids, cfg.device) for path in args.dirs]
     else:
         [path] = args.dirs  # --test-item-num only works with one path
-        jobs = [(test_item_num, path, args.test_item_num, args.device)]
+        jobs = [(test_item_num, path, grids, args.test_item_num, cfg.device)]
 
     #from ..utils import execute_many
     #list(execute_many(jobs))

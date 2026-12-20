@@ -15,8 +15,8 @@ from scipy import ndimage  # type: ignore[import-untyped]
 from scipy.cluster.vq import kmeans2  # type: ignore[import-untyped]
 from sklearn.cluster import DBSCAN  # type: ignore[import-untyped]
 
-from .. import figcon
-from ..lisa.lidar import lidar_scan
+from ..config import Config, DatasetConfig, parse_args
+from ..lisa.lidar import LIDAR, lidar_scan
 from ..lisa.occupancy_grid import OccupancyGrid, render_gridmap
 from ..polylines import extend_segments, njit
 from ..types import ExampleItem
@@ -143,11 +143,11 @@ def calc_metrics(renders: Renders) -> list[list[int]]:
     return [[func(renders, grid) for grid in renders.values()] for func in metric_funcs.values()]
 
 
-def evaluate(item: ExampleItem) -> Evaluation:
+def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetConfig, lidar: LIDAR) -> Evaluation:
 
     # Occupancy grid
 
-    from floorist.g2.annotate_ms import embedding_scale
+    embedding_scale = np.broadcast_to(dataset.embedding_scale, [2])
 
     assert np.all(item['gridmap_scale'] == embedding_scale), (item['gridmap_scale'], embedding_scale)
 
@@ -164,10 +164,8 @@ def evaluate(item: ExampleItem) -> Evaluation:
                     'gt':    item['nearest_segments'],
                     'input': item['input_segments']}
 
-    from config import key_prefix, keys  # type: ignore[attr-defined]
-
-    for key in keys:
-        segments_key = cast(Mapping[str, np.ndarray], item)[f'{key_prefix}{key}']
+    for key in args.keys:
+        segments_key = cast(Mapping[str, np.ndarray], item)[f'{args.key_prefix}{key}']
         segment_sets[key] = np.concatenate((item['input_segments'], segments_key))
 
     # Empty return value
@@ -308,7 +306,8 @@ def evaluate(item: ExampleItem) -> Evaluation:
                                    origin_xy=ogm_origin,
                                    scale_xy=ogm_scale)
 
-        recovered, target = annotate_ms.diff(ogm, segments, recovered)
+        recovered, target = annotate_ms.diff(ogm, segments, recovered,
+                                             annotate_ms.Grids.from_dataset(dataset))
 
     elif 'annotated ms':
 
@@ -334,9 +333,6 @@ def evaluate(item: ExampleItem) -> Evaluation:
     ogm_pad = OccupancyGrid(ogm_pad,
                             scale_xy=(p1 - p0),
                             origin_xy=ogm.origin_xy)
-
-    from floorist.lisa.sampler import lidar_from_config
-    lidar = lidar_from_config()
 
     def render(segments, center, *, lidar=lidar, ogm_pad=ogm_pad):
 
@@ -377,11 +373,8 @@ _ap.add_argument('--force', '-f', action='store_true')
 _ap.add_argument('--input-key-prefix', '-p', dest='key_prefix', default='output_test_')
 _ap.add_argument('--input-key', '-k', dest='keys', required=True, default=[], action='append', type=str)
 _ap.add_argument('--output-key', '-o', dest='output_key')
-_ap.add_argument('--dataset', '-d', dest='dataset_spec', nargs='+', type=str)
-_ap.add_argument('--lidar-num-points', default=720, type=int)
-_ap.add_argument('--lidar-r-max', default=4.5, type=float)
-
-parse_args = _ap.parse_args
+_ap.add_argument('--dataset-dirs', '-d', dest='dataset_spec', nargs='+', type=str,
+                 help='sample directories (default: dataset.paths)')
 
 
 try:
@@ -402,28 +395,25 @@ else:
 
 def main():
 
-    figcon.load()
+    cfg, args = parse_args(parser=_ap)
 
-    import config
-
-    parse_args(namespace=config)
-
-    from config import debug, only_test_set, write_dirpaths
-
-    logcolor.basic_config(level=logging.DEBUG if debug else logging.INFO)
+    logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
 
     np.seterr(all='raise')
 
-    assert config.dataset_spec
+    dataset_spec = expand_dataset_spec(args.dataset_spec or cfg.dataset.paths)
 
-    config.dataset_spec = expand_dataset_spec(config.dataset_spec)
+    assert dataset_spec
 
-    if only_test_set:
+    if args.only_test_set:
 
         from .loader import split, exrefs_iter
-        exrefs_train, exrefs_test = split(exrefs_iter(config.dataset_spec),
-                                          fraction=config.validation_split,
-                                          batch_size=config.batch_size)
+        exrefs = exrefs_iter(dataset_spec,
+                             modalities=cfg.model.modalities,
+                             embedding_scale=cfg.dataset.embedding_scale)
+        exrefs_train, exrefs_test = split(exrefs,
+                                          fraction=cfg.training.validation_split,
+                                          batch_size=cfg.training.batch_size)
 
         dirpaths_train = {index.dirpath for index, entry in exrefs_train}
         dirpaths_test  = {index.dirpath for index, entry in exrefs_test}
@@ -431,22 +421,22 @@ def main():
         if (mixed := dirpaths_test & dirpaths_train):
             log.warning('ignoring dirpaths with mixed test/train items: %s', mixed)
 
-        config.dataset_spec = dirpaths_test - dirpaths_train
+        dataset_spec = sorted(dirpaths_test - dirpaths_train)
 
-    if write_dirpaths:
+    if args.write_dirpaths:
         log.info('writing %d dirpaths to %s',
-                 len(config.dataset_spec), write_dirpaths)
-        with open(write_dirpaths, 'w') as file_obj:
-            for dirpath in config.dataset_spec:
+                 len(dataset_spec), args.write_dirpaths)
+        with open(args.write_dirpaths, 'w') as file_obj:
+            for dirpath in dataset_spec:
                 print(str(dirpath), file=file_obj)
         sys.exit(0)
 
-    if config.progress and not have_tqdm:
+    if args.progress and not have_tqdm:
         log.warning('progress=True but tqdm not installed')
 
     with logging_redirect_tqdm():
-        for dirpath in config.dataset_spec:
-            process_dir(dirpath)
+        for dirpath in dataset_spec:
+            process_dir(dirpath, args, cfg)
 
     #index = stackarrs.load('test_catnip')
     #index = stackarrs.load('/ds/kth_floorplans/A0043018/0510040941_A-40.1-805/lidar_samples/')
@@ -465,10 +455,13 @@ def main():
     #filepath = '/ds/kth_floorplans/A0043001/0510034689_Layout1/samples_121_15_andy'
 
 
-def process_dir(dirpath: Path):
+def process_dir(dirpath: Path, args: argparse.Namespace, cfg: Config):
 
-    from config import (force, key_prefix, keys,  # type: ignore[attr-defined]
-                        output_key, progress)
+    from floorist.lisa.sampler import lidar_from_config
+    lidar = lidar_from_config(cfg.sampler)
+
+    force, key_prefix, keys = args.force, args.key_prefix, args.keys
+    output_key, progress    = args.output_key, args.progress
 
     log.info('processing %s', dirpath)
 
@@ -514,7 +507,7 @@ def process_dir(dirpath: Path):
     if progress:
         items_iter = tqdm(items_iter, total=index['num_items'], leave=False)
 
-    evals = [evaluate(item) for item in items_iter]
+    evals = [evaluate(item, args=args, dataset=cfg.dataset, lidar=lidar) for item in items_iter]
     output = {f'{output_key}_metrics': [ev['metrics'] for ev in evals],
               f'{output_key}_centers': [ev['centers'] for ev in evals]}
 

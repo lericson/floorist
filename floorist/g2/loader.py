@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import logging
 import random
+from glob import glob, has_magic
 from itertools import islice
 from pathlib import Path
 from typing import (Collection, Iterable, Iterator, Literal, Mapping,
@@ -14,8 +15,9 @@ import stackarrs
 import torch
 
 from .. import stats
+from ..config import Config
 from ..polylines import njit
-from ..types import Batch, Example, Modality
+from ..types import MODALITY_FIELDS, Batch, Example, Modality
 from .jitter import jitter
 
 log = logging.getLogger(__package__)
@@ -29,6 +31,8 @@ def expand_dataset_spec(spec: Iterable[str]) -> list[Path]:
     for thing in spec:
         if thing.startswith('@'):
             pathstrs = Path(thing[1:]).read_text().splitlines()
+        elif has_magic(thing):  # type: ignore[attr-defined]
+            pathstrs = sorted(glob(thing))
         else:
             pathstrs = [thing]
         for path in map(Path, pathstrs):
@@ -111,10 +115,8 @@ class BoundsCheckError(Exception):
     pass
 
 
-def _insert_default_modality_arrays(index: stackarrs.Index):
+def _insert_default_modality_arrays(index: stackarrs.Index, image_shape):
     "Save zero arrays for unused modalities"
-
-    from config import image_shape, modality_field_map
 
     defaults: Mapping[Modality, np.ndarray]
     defaults = {'context_segments': np.zeros((1, 2, 2), dtype=np.float64),
@@ -126,7 +128,7 @@ def _insert_default_modality_arrays(index: stackarrs.Index):
 
     for modality, stackarr in defaults.items():
 
-        field = modality_field_map[modality]
+        field = MODALITY_FIELDS[modality]
 
         if not index.field_exists(field):
             index['fields'][field] = {'slices': slices}
@@ -139,13 +141,14 @@ def _insert_default_modality_arrays(index: stackarrs.Index):
 ExampleRef: TypeAlias = tuple[stackarrs.Index, stackarrs.Entry]
 
 
-def exrefs_iter(dataset_spec: Collection[str]) -> Iterator[ExampleRef]:
-    import config
-    from config import modalities, modality_field_map
+def exrefs_iter(dataset_spec: Collection[str | Path],
+                *,
+                modalities: Collection[Modality],
+                embedding_scale) -> Iterator[ExampleRef]:
 
-    embedding_scale = np.broadcast_to(config.embedding_scale,  (2,))
+    embedding_scale = np.broadcast_to(embedding_scale, (2,))
 
-    fields = {modality_field_map[m] for m in modalities}
+    fields = {MODALITY_FIELDS[m] for m in modalities}
 
     for i, path in enumerate(sorted(dataset_spec)):
 
@@ -170,7 +173,7 @@ def exrefs_iter(dataset_spec: Collection[str]) -> Iterator[ExampleRef]:
                 if not modality.endswith('_segments'):
                     continue
 
-                field = modality_field_map[modality]
+                field = MODALITY_FIELDS[modality]
 
                 numpy_madvise.sequential(index['arrays'][field])
 
@@ -201,35 +204,37 @@ def _iter(col: MutableSequence[T], *, cycle, shuffle) -> Iterator[T]:
             break
 
 
-def batch_iters_from_config(*, cycle=True, shuffle=True) -> tuple[Iterator[Batch], Iterator[Batch]]:
+def batch_iters_from_config(cfg: Config, *, cycle=True, shuffle=True) -> tuple[Iterator[Batch], Iterator[Batch], int]:
+    "Training and validation batches, and the number of distinct validation batches"
 
-    import config
-    from config import batch_size, dataset_spec, validation_split
+    batch_size = cfg.training.batch_size
 
-    exrefs_train, exrefs_validate = split(exrefs_iter(dataset_spec),
-                                          fraction=validation_split,
+    exrefs = exrefs_iter(cfg.dataset.paths,
+                         modalities=cfg.model.modalities,
+                         embedding_scale=cfg.dataset.embedding_scale)
+
+    exrefs_train, exrefs_validate = split(exrefs,
+                                          fraction=cfg.training.validation_split,
                                           batch_size=batch_size)
 
     if not (exrefs_train and exrefs_validate):
-        raise ValueError('too few examples given in config.dataspet_spec')
+        raise ValueError('too few examples in dataset.paths')
 
     log.info(f'Validation set: {len(exrefs_validate): 9d} examples')
     log.info(f'  Training set: {len(exrefs_train): 9d} examples')
 
-    config.num_validate_batches = min(len(exrefs_validate) // batch_size, config.num_validate_batches)
-    config.num_sample_batches   = min(len(exrefs_validate) // batch_size, config.num_sample_batches)
-
     exrefs_train_iter     = _iter(exrefs_train,    cycle=cycle, shuffle=shuffle)
     exrefs_validate_iter  = _iter(exrefs_validate, cycle=cycle, shuffle=shuffle)
 
-    train_batches    = exrefs_to_batches_iter(exrefs_train_iter,    batch_size=batch_size, use_jitter=True)
-    validate_batches = exrefs_to_batches_iter(exrefs_validate_iter, batch_size=batch_size, use_jitter=False)
+    kw = dict(batch_size=batch_size, device=cfg.device, dtype=cfg.dtype,
+              mask_windows=cfg.dataset.mask_windows)
+    train_batches    = exrefs_to_batches_iter(exrefs_train_iter,    use_jitter=True,  **kw)
+    validate_batches = exrefs_to_batches_iter(exrefs_validate_iter, use_jitter=False, **kw)
 
-    return train_batches, validate_batches
+    return train_batches, validate_batches, len(exrefs_validate) // batch_size
 
 
-def _load_example(exref: ExampleRef) -> Example[torch.Tensor]:
-    from config import device, dtype
+def _load_example(exref: ExampleRef, *, device, dtype) -> Example[torch.Tensor]:
     item = stackarrs.entry_item(*exref)
     for arr in item.values():
         numpy_madvise.willneed(arr)
@@ -242,15 +247,17 @@ def _load_example(exref: ExampleRef) -> Example[torch.Tensor]:
 def exrefs_to_batches_iter(exrefs: Iterator[ExampleRef],
                            *,
                            batch_size: int,
+                           device: torch.device,
+                           dtype: torch.dtype,
+                           mask_windows: bool = False,
                            use_prefetch: bool = True,
                            use_jitter: bool = False) -> Iterator[Batch[torch.Tensor]]:
-    from config import dtype
     examples: Iterator[Example[torch.Tensor]]
-    examples = iter(_load_example(exref) for exref in exrefs)
+    examples = iter(_load_example(exref, device=device, dtype=dtype) for exref in exrefs)
     if use_prefetch:
         examples = prefetch(examples)
     if use_jitter:
-        examples = iter(jitter(example, dtype=dtype) for example in examples)
+        examples = iter(jitter(example, dtype=dtype, mask_windows=mask_windows) for example in examples)
     return (Batch.from_examples(chunk) for chunk in chunked(examples, batch_size))
 
 

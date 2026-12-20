@@ -32,6 +32,9 @@ py-modules = ["stackarrs", "numpy_madvise"]
 [tool.setuptools.packages.find]
 include = ["floorist*"]
 
+[tool.setuptools.package-data]
+floorist = ["configs/*.toml"]
+
 [project.scripts]
 stackarrs = "stackarrs:main"
 
@@ -41,7 +44,7 @@ strict_equality = true
 mypy_path = "stubs"
 exclude = ["env/*", "floorist/train.py", "floorist/bev_sampler.py",
            "floorist/modules.py", "floorist/quant.py",
-           "floorist/panotools/*", "floorist/configs/*",
+           "floorist/panotools/*",
            "floorist/polylines/tf.py"]
 
 [tool.ruff]

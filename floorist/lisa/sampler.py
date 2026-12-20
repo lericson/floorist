@@ -14,7 +14,8 @@ import numpy as np
 import stackarrs
 from scipy.spatial import KDTree  # type: ignore[import-untyped]
 
-from .. import figcon, floorplans, floorplans_kth, stats
+from .. import floorplans, floorplans_kth, stats
+from ..config import Config, DatasetConfig, SamplerConfig, parse_args
 from ..g2.segorder import order_segments
 from ..polylines import dedupe, distance_lines_points, extend_segments, njit
 from ..utils import execute_many
@@ -29,20 +30,19 @@ SegmentArray: TypeAlias = np.ndarray
 log = logging.getLogger(__name__)
 
 
-figcon.setdefault('lidar_num_points', 720)
-figcon.setdefault('lidar_r_max', 4.5)
-
-
 @dataclass
 class Environment:
     floorplan: floorplans.FloorPlan
     lidar:     LIDAR
+    sampler:   SamplerConfig
 
     def __post_init__(self):
         if self.floorplan is None:
             return
         from ..sample import extract_segments
-        extract = extract_segments(self.floorplan, transparency=True)
+        extract = extract_segments(self.floorplan, transparency=True,
+                                   cluster_points_dist=self.sampler.cluster_points_dist,
+                                   trim_min_cost=self.sampler.trim_min_cost)
         self.extract          = extract
         self.occlusions       = extend_segments(extract.walls, 1e-3)
         self.outlines         = extract.outlines
@@ -95,12 +95,10 @@ def is_inside(points, origin, sidelen):
     return result
 
 
-def samples_iter(env, path):
+def samples_iter(env, path, dataset: DatasetConfig):
 
-    from config import dataset_scale, image_shape, max_num_segments_sample
-
-    ogm_scale = np.broadcast_to(dataset_scale, (2,))
-    *ogm_shape, im_c = image_shape
+    ogm_scale = np.broadcast_to(dataset.dataset_scale, (2,))
+    *ogm_shape, im_c = dataset.image_shape
     assert im_c == 1
 
     segs = env.segments
@@ -155,7 +153,7 @@ def samples_iter(env, path):
         with stats.timed('segment selection'):
             near_segs = (segs - gridmap.origin_xy) @ gridmap.rotmat_xy
             near_segs = order_segments(near_segs, order='distance')
-            near_segs = near_segs[:max_num_segments_sample]
+            near_segs = near_segs[:dataset.max_num_segments_sample]
 
         yield Sample(env,
                      scan,
@@ -166,8 +164,8 @@ def samples_iter(env, path):
                      near_segs.reshape(-1, 2, 2))
 
 
-def sample_dicts(env, path):
-    rv = [s.to_dict() for s in samples_iter(env, path)]
+def sample_dicts(env, path, dataset):
+    rv = [s.to_dict() for s in samples_iter(env, path, dataset)]
     return rv
 
 
@@ -177,16 +175,13 @@ _ap.add_argument('--single', '-1', default=False, action='store_true', help='No 
 _ap.add_argument('--force', '-f', default=False, action='store_true', help='Overwrite existing')
 _ap.add_argument('--output-dir', '-o', default='lidar_samples', help='Name of output directory')
 _ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
-_ap.add_argument('--lidar-num-points', default=720, type=int)
-_ap.add_argument('--lidar-r-max', default=4.5, type=float)
 _ap.add_argument('--seed', default=None, type=int, help='Seed random generators (per floor plan)')
 _ap.add_argument('--threads', default=False, action='store_true',
                  help='Sample in threads instead of processes (slower, but --print-timing sees it all)')
 
 
-def lidar_from_config(num_points=720, r_max=4.5) -> LIDAR:
-    from config import lidar_num_points, lidar_r_max
-    return LIDAR(num_points=lidar_num_points, r_max=lidar_r_max)
+def lidar_from_config(cfg: SamplerConfig) -> LIDAR:
+    return LIDAR(num_points=cfg.lidar_num_points, r_max=cfg.lidar_r_max)
 
 
 def main():
@@ -198,37 +193,35 @@ def main():
     #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052755.xml']
     #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052752.xml']
 
-    figcon.autoload()
-    figcon.dump(save_file='config_dump_sampler.py')
+    cfg, args = parse_args(parser=_ap)
+    cfg.save('config_sampler.toml', header='Resolved config of floorist.lisa')
 
-    args = _ap.parse_args(namespace=figcon.config)
     floorplans = floorplans_kth.load_all(args.filenames)
 
     if args.single:
         from floorist.utils.execute import force_single
         force_single()
 
-    lidar = lidar_from_config()
+    lidar = lidar_from_config(cfg.sampler)
 
     # Sampling holds the GIL a lot, so use processes. One pool for all floor
     # plans, starting workers is slow.
     if args.threads:
         pool = ThreadPoolExecutor(max_workers=default_max_workers)
     else:
-        pool = ProcessPoolExecutor(max_workers=default_max_workers,
-                                   initializer=figcon.autoload)
+        pool = ProcessPoolExecutor(max_workers=default_max_workers)
 
     with pool:
         for i, floorplan in enumerate(floorplans):
             log.info(f'[{i+1}/{len(floorplans)}] processing {floorplan.filepath}')
-            process_floorplan(args, floorplan, lidar, pool)
+            process_floorplan(args, cfg, floorplan, lidar, pool)
 
     if args.print_timing:
         stats.print_summary()
         stats.clear(local=False)
 
 
-def process_floorplan(args, floorplan, lidar, pool):
+def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
     from .path_sampler import sample_paths
 
     dirpath = floorplan.filepath.with_suffix('') / args.output_dir
@@ -244,13 +237,13 @@ def process_floorplan(args, floorplan, lidar, pool):
         random.seed(str(seed))
         np.random.seed(seed)
 
-    paths = sample_paths(floorplan)
+    paths = sample_paths(floorplan, cfg.sampler)
     random.shuffle(paths)
 
-    env = Environment(floorplan, lidar)
+    env = Environment(floorplan, lidar, cfg.sampler)
 
     log.info(f'generating data from {len(paths)} sampled paths')
-    jobs = [(sample_dicts, env, path) for path in paths]
+    jobs = [(sample_dicts, env, path, cfg.dataset) for path in paths]
     all_samples = []
     for samples in execute_many(jobs, executor=pool):
         all_samples.extend(samples)
