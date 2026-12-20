@@ -439,6 +439,9 @@ class AutoRegressiveModel(nn.Module):
 
             lens = [len(seq) for seq in seqs]
             new_seq_len = max(lens) if self.sliced_tensors else self.max_num_tokens
+            # Round up so there are few distinct shapes; backends like MPS
+            # cache a compiled graph per shape and run out of memory.
+            new_seq_len = min(-(-new_seq_len // 64) * 64, self.max_num_tokens)
 
             seqs_emb = seqs_emb[:, :new_seq_len]
             inds     = inds[:, :new_seq_len]
@@ -473,9 +476,7 @@ class AutoRegressiveModel(nn.Module):
 
     def logits(self, contexts, seqs, *, start_at=None):
         logits = self(contexts, seqs, start_at=start_at)
-        logits = logits - logits.amax(dim=-1, keepdim=True)
-        logits = logits - torch.log(torch.sum(torch.exp(logits), dim=-1, keepdim=True))
-        return logits
+        return torch.log_softmax(logits, dim=-1)
 
     def logits_checked(self, contexts, seqs, *, start_at=None):
         logits = self(contexts, seqs, start_at=start_at)
