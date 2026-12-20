@@ -1,0 +1,139 @@
+# Floorist configuration. [global] selects one section of each kind by name;
+# `base` inherits from another section of the same kind. See floorist/config.py.
+#
+# The paper's experiments select these sections (see exp_*/experiment):
+#
+#   exp_1a_121           (defaults below; the main model)
+#   exp_1a_121_30        --dataset=kth_30m --model=floorist_30m --training=batch_size_1
+#   exp_1a_121_shared    --model=floorist_shared
+#   exp_2a_121_nogrid    --model=floorist_nogrid
+#   exp_2b_121_nosegs    --model=floorist_nosegs
+#   exp_3a_121_nowindow  --dataset=kth_15m_nowindow
+#   exp_4_cnn            --model=cnn --training=cnn
+
+[global]
+model    = "floorist"
+dataset  = "kth_15m"
+training = "default"
+sampler  = "default"
+device   = "auto"
+dtype    = "float32"
+
+
+###############################################################################
+# Datasets                                                                    #
+###############################################################################
+
+[datasets.kth_15m]
+Q = 121  # 5*3*2*2*2 + 1
+S = 15.0
+dicing_factor = 6
+max_num_segments_sample = 1000
+
+[datasets.kth_15m_nowindow]
+base = "kth_15m"
+mask_windows = true
+
+[datasets.kth_30m]
+base = "kth_15m"
+S = 30.0
+
+
+###############################################################################
+# Models                                                                      #
+###############################################################################
+
+[models.floorist]
+type = "floorist"
+modalities = ["context_segments", "context_gridmap", "target_segments"]
+embed_dim = 512
+shared_segment_embedding = false
+max_num_segments_embed = 500
+re_zero = true
+
+[models.floorist.image_encoder]
+type = "vit"
+patch_size = 6
+num_layers = 3
+num_heads  = 8
+hidden_dim = 4096
+dropout    = 0.1
+
+[models.floorist.decoder]
+num_layers      = 6
+nhead           = 8
+activation      = "gelu"
+dim_feedforward = 4096
+dropout         = 0.1
+
+[models.floorist_30m]
+base = "floorist"
+max_num_segments_embed = 750
+
+[models.floorist_shared]
+base = "floorist"
+shared_segment_embedding = true
+
+[models.floorist_nogrid]
+base = "floorist"
+modalities = ["context_segments", "target_segments"]
+
+[models.floorist_nosegs]
+base = "floorist"
+modalities = ["context_gridmap", "target_segments"]
+
+[models.cnn]
+type = "cnn"
+modalities = ["context_gridmap", "target_gridmap"]
+backbone = "convnext_large"
+
+
+###############################################################################
+# Training                                                                    #
+###############################################################################
+
+[trainings.default]
+validation_split = 2.5e-2
+batch_size       = 6
+learning_rate    = 1e-4
+training_steps   = 6_000_000
+sample_steps     = 6_000
+report_steps     = 60
+validate_steps   = 600
+save_steps       = 6_000
+num_sample_batches   = 3
+num_validate_batches = 10
+ema_alpha = 0.99
+
+[trainings.batch_size_1]
+base = "default"
+batch_size = 1
+
+[trainings.cnn]
+base = "default"
+batch_size     = 8
+learning_rate  = 1e-5
+sample_steps   = 300
+report_steps   = 10
+validate_steps = 100
+save_steps     = 300
+
+
+###############################################################################
+# Data generation (floorist.lisa)                                             #
+###############################################################################
+
+[samplers.default]
+dist_grid_shape        = [1024, 1024]
+dist_grid_trunc_dist   = 2.0
+max_num_points         = 5000
+min_point_dist         = 6.0
+wall_dist_threshold    = 1.50
+cluster_points_dist    = 1e-3
+trim_min_cost          = 5e-2
+path_len_min           = 5.0
+path_len_max           = 100.0
+interpolate_dist       = 0.80
+interpolate_max_points = 125
+lidar_num_points       = 720
+lidar_r_max            = 4.5
