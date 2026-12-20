@@ -8,23 +8,18 @@ code that the Floorist model, its data generation and its evaluation import.
 - The pretrained `base_model` (July 2023) was trained at tag
   `runs/exp_1a_121/20230629_130929` (`1b7332d`) on `dataset_15x15_121x121_andy`,
   which is lost. `make_dataset.sh` regenerates the dataset from the KTH XMLs.
-- After the fixes in this branch, `annotate_ms` reproduces the output of the
-  `1b7332d` code exactly (checked on 128 items of `tiny_dataset`).
-- **But `andy` was not made by any committed version.** Its `predict_segments`
-  match `1b7332d` exactly. Its `input_segments` do not: there are ~2.8× fewer,
-  they are longer, and they contain diagonals, so they were made with
-  uncommitted marching-squares/merging code. Every committed `annotate_ms`
-  from June to November 2023 gives the same 32407 (with dilation) or 15259
-  (without) input segments on that subset, against 11445 in `andy`. Decide:
-  - retrain on the regenerated data and report those numbers, or
-  - reconstruct the merging step (diagonal-aware polyline simplification of the
-    marching squares output) so that the inputs match `tiny_dataset`.
+- On the `tiny_dataset` grids, regenerated `predict_segments` match `andy`
+  exactly. Input segments are clean wall outlines like `andy`'s, at ~80 per item
+  (andy: ~102, mostly extra corner ticks; `floorist.md` gives 75 for all of
+  andy). The chevron artefacts came from inexact batched `conv2d` on CPU in
+  `marching_square.march` (fixed).
+- Training: use a current torch. torch 2.1 on MPS ran at ~30 s/step; torch 2.16
+  on MPS runs at ~1.4 s/step (batch 6, paper config).
 - `lisa` uses unseeded `random`, so regenerated paths differ from the
-  original run (3986 vs 3882 samples for A0043022/50052753). Add a seed.
-- **Possible test leakage.** `base_model` was trained on all 166 plan dirs,
-  including every plan in `test_dirpaths.txt`. The validation split is per
-  sample, not per plan. Check how the paper's evaluation set was chosen before
-  publishing numbers. For the release, hold out test plans in the training spec.
+  original run. Add a seed.
+- Ship the train and test split as explicit lists, split by building
+  (`test_dirpaths.txt` holds plans from A0043001, A0043002 and A0043004).
+  `exp_*/experiment` currently trains on every plan directory.
 
 ## Before publishing on GitHub
 
