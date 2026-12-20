@@ -131,24 +131,19 @@ class PixelDownsamplerEncoder(nn.Module):
         return im_emb
 
 
-class BitMasker(nn.Module):
-    def __init__(self, mask):
-        super().__init__()
-        self.mask = mask
-
-    def forward(self, images):
-        return images & self.mask
-
-
 class BitChromatization(nn.Module):
-    def __init__(self, *, nbits=4, device=None, dtype=None):
+    def __init__(self, *, nbits=4, clear_bits=0, device=None, dtype=None):
         super().__init__()
         self.nbits = nbits
+        self.keep_bits = 0xFF & ~int(clear_bits)
         self.proto_pixel = Parameter(torch.empty((), device=device, dtype=dtype),
                                      requires_grad=False)
 
     def forward(self, images):
         #assert not images.dtype.is_floating_point
+
+        if self.keep_bits != 0xFF:
+            images = images & self.keep_bits
 
         bits = torch.arange(self.nbits, device=images.device)
 
@@ -256,7 +251,10 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
 
     #nbits = int(max(OccupancyGrid.values)).bit_length()
     nbits = 4
-    bit_chroma = BitChromatization(nbits=nbits)
+    # Masking windows is part of the model, so that every caller of a model
+    # trained without windows also feeds it inputs without windows.
+    clear_bits = OccupancyGrid.WINDOW_BIT if cfg.mask_windows else 0
+    bit_chroma = BitChromatization(nbits=nbits, clear_bits=clear_bits)
     im_h, im_w, im_c = cfg.image_shape
 
     if isinstance(enc, PixelDownsamplerConfig):
@@ -291,10 +289,6 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
 
     else:
         raise ValueError(enc)
-
-    #if mask_windows:
-    #    window_mask = BitMasker(~OccupancyGrid.WINDOW)
-    #    layers.insert(0,  window_mask)
 
     return nn.Sequential(*layers)
 

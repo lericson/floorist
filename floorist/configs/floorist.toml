@@ -8,7 +8,7 @@
 #   exp_1a_121_shared    --model=floorist_shared
 #   exp_2a_121_nogrid    --model=floorist_nogrid
 #   exp_2b_121_nosegs    --model=floorist_nosegs
-#   exp_3a_121_nowindow  --dataset=kth_15m_nowindow
+#   exp_3a_121_nowindow  --model=floorist_nowindow
 #   exp_4_cnn            --model=cnn --training=cnn
 
 [global]
@@ -29,10 +29,6 @@ Q = 121  # 5*3*2*2*2 + 1
 S = 15.0
 dicing_factor = 6
 max_num_segments_sample = 1000
-
-[datasets.kth_15m_nowindow]
-base = "kth_15m"
-mask_windows = true
 
 [datasets.kth_30m]
 base = "kth_15m"
@@ -73,6 +69,10 @@ max_num_segments_embed = 750
 [models.floorist_shared]
 base = "floorist"
 shared_segment_embedding = true
+
+[models.floorist_nowindow]
+base = "floorist"
+mask_windows = true
 
 [models.floorist_nogrid]
 base = "floorist"

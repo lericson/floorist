@@ -106,9 +106,6 @@ class DatasetConfig:
 
     max_num_segments_sample: int
 
-    # Clear the window bit of input gridmaps
-    mask_windows: bool = False
-
     # Sample directories. Globs are expanded, and @FILE reads paths from FILE.
     paths: list[str] = field(default_factory=list)
 
@@ -278,6 +275,9 @@ class FlooristConfig(ModelConfig):
 
     re_zero: bool
     sliced_tensors: bool = True
+
+    # Clear the window bit of input gridmaps (the exp_3a ablation)
+    mask_windows: bool = False
 
     image_encoder: ImageEncoderConfig
     decoder:       DecoderConfig

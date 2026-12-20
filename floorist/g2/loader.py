@@ -226,20 +226,11 @@ def batch_iters_from_config(cfg: Config, *, cycle=True, shuffle=True) -> tuple[I
     exrefs_train_iter     = _iter(exrefs_train,    cycle=cycle, shuffle=shuffle)
     exrefs_validate_iter  = _iter(exrefs_validate, cycle=cycle, shuffle=shuffle)
 
-    kw = dict(batch_size=batch_size, device=cfg.device, dtype=cfg.dtype,
-              mask_windows=cfg.dataset.mask_windows)
+    kw = dict(batch_size=batch_size, device=cfg.device, dtype=cfg.dtype)
     train_batches    = exrefs_to_batches_iter(exrefs_train_iter,    use_jitter=True,  **kw)
     validate_batches = exrefs_to_batches_iter(exrefs_validate_iter, use_jitter=False, **kw)
 
     return train_batches, validate_batches, len(exrefs_validate) // batch_size
-
-
-def _mask_windows(example: Example[torch.Tensor]) -> Example[torch.Tensor]:
-    "Clear the window bit of the input gridmap. Not in place, it may share memory with the dataset."
-    from ..lisa.occupancy_grid import OccupancyGrid
-    if example.context.image is not None:
-        example.context.image = example.context.image & ~OccupancyGrid.WINDOW_BIT
-    return example
 
 
 def _load_example(exref: ExampleRef, *, device, dtype) -> Example[torch.Tensor]:
@@ -257,15 +248,12 @@ def exrefs_to_batches_iter(exrefs: Iterator[ExampleRef],
                            batch_size: int,
                            device: torch.device,
                            dtype: torch.dtype,
-                           mask_windows: bool = False,
                            use_prefetch: bool = True,
                            use_jitter: bool = False) -> Iterator[Batch[torch.Tensor]]:
     examples: Iterator[Example[torch.Tensor]]
     examples = iter(_load_example(exref, device=device, dtype=dtype) for exref in exrefs)
     if use_prefetch:
         examples = prefetch(examples)
-    if mask_windows:
-        examples = iter(_mask_windows(example) for example in examples)
     if use_jitter:
         examples = iter(jitter(example, dtype=dtype) for example in examples)
     return (Batch.from_examples(chunk) for chunk in chunked(examples, batch_size))
