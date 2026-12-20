@@ -109,6 +109,12 @@ ema_alpha = 0.99
 base = "default"
 batch_size = 1
 
+# Same effective batch as default, fits in the GPU memory of a 16 GB Mac.
+[trainings.small_gpu]
+base = "default"
+batch_size = 3
+accumulate_steps = 2
+
 [trainings.cnn]
 base = "default"
 batch_size     = 8
