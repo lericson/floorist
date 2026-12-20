@@ -18,6 +18,8 @@ dependencies = [
     "numba<0.60",
     "numpy<2.0",
     "Pillow",
+    # pyarrow 23 needs numpy 2
+    "pyarrow<23",
     "requests",
     "scikit-image",
     "scikit-learn",
@@ -27,16 +29,13 @@ dependencies = [
 ]
 
 [tool.setuptools]
-py-modules = ["stackarrs", "numpy_madvise"]
+py-modules = ["numpy_madvise"]
 
 [tool.setuptools.packages.find]
 include = ["floorist*"]
 
 [tool.setuptools.package-data]
 floorist = ["configs/*.toml"]
-
-[project.scripts]
-stackarrs = "stackarrs:main"
 
 [tool.mypy]
 plugins = ["numpy.typing.mypy_plugin"]

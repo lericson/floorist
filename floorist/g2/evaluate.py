@@ -1,4 +1,4 @@
-"""Evaluate loss and accuracy of a model on every example in DIRs.
+"""Evaluate loss and accuracy of a model on every example in PATHs.
 
 Reports loss in bits per token and the accuracy of the maximum likelihood
 token, as in Table II of the paper. No jitter, no shuffling.
@@ -12,7 +12,8 @@ import torch
 from tqdm import tqdm
 
 from ..config import FlooristConfig, parse_args
-from .loader import exrefs_iter, exrefs_to_batches_iter, expand_dataset_spec
+from .loader import (expand_dataset_spec, exrefs_iter, exrefs_to_batches_iter,
+                     modality_fields)
 
 log = logging.getLogger(__name__)
 
@@ -21,10 +22,10 @@ log = logging.getLogger(__name__)
 def main(args=None) -> None:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('dirs', nargs='*', metavar='DIR',
-                        help='sample directories (default: dataset.paths)')
+    parser.add_argument('dirs', nargs='*', metavar='PATH',
+                        help='dataset files, directories or globs (default: dataset.paths)')
     parser.add_argument('--every', type=int, default=1, metavar='N',
-                        help='evaluate every Nth example, spread evenly over DIRs')
+                        help='evaluate every Nth example, spread evenly over PATHs')
     parser.add_argument('--max-examples', type=int, default=None,
                         help='stop after this many examples')
     cfg, ns = parse_args(args, parser=parser)
@@ -48,7 +49,8 @@ def main(args=None) -> None:
 
     batches = exrefs_to_batches_iter(iter(exrefs),
                                      batch_size=cfg.training.batch_size,
-                                     device=cfg.device, dtype=cfg.dtype)
+                                     device=cfg.device, dtype=cfg.dtype,
+                                     fields=modality_fields(cfg.model.modalities))
 
     # Token-weighted sums, and per-batch means as the training loop reports.
     nll_sum = acc_sum = 0.0

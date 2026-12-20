@@ -127,8 +127,8 @@ def main(args=None) -> None:
 
     parser = argparse.ArgumentParser(description='Train a model. Writes config.toml, '
                                      'loss.csv, model.pt and output/ in the current directory.')
-    parser.add_argument('dirs', nargs='*', metavar='DIR',
-                        help='sample directories (default: dataset.paths)')
+    parser.add_argument('dirs', nargs='*', metavar='PATH',
+                        help='dataset files, directories or globs (default: dataset.paths)')
     cfg, ns = parse_args(args, parser=parser)
 
     paths = expand_dataset_spec(ns.dirs or cfg.dataset.paths)

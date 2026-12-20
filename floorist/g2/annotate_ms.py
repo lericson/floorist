@@ -1,21 +1,27 @@
 import argparse
 import logging
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Sequence
 
 import numpy as np
-import stackarrs
+import pyarrow as pa
 import torch
 
 from .. import stats
-from ..config import DatasetConfig, parse_args
+from ..config import Config, DatasetConfig, parse_args
+from ..dataset import (ColumnSpec, Dataset, Plan, Writer, expand_paths,
+                       from_arrow, nearest_segments, to_arrow)
 from ..lisa.located_grid import LocatedGrid
 from ..lisa.occupancy_grid import OccupancyGrid
 from ..polylines import dedupe, sort_vertices, split_along, unit_grid
+from ..types import MODALITY_FIELDS
 from ..utils import arguments_in_traceback, divisible
 from .marching_square import march
 from .segorder import order_segments
+
+log = logging.getLogger(__name__)
 
 OG_UNKNOWN  = OccupancyGrid.UNKNOWN
 OG_OCCUPIED = OccupancyGrid.OCCUPIED
@@ -60,28 +66,27 @@ def filter_in_range(segs, embedding_scale):
 
 
 @stats.measure_func
-@arguments_in_traceback
-def update_item(item, grids: Grids):
+def annotate(ogm_cells: np.ndarray, nearest: Sequence[np.ndarray], grids: Grids,
+             device='cpu') -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Input and predict segments of a batch of samples, from their grids
+    ogm_cells [N, H, W] and nearest wall segments in each grid's frame."""
 
-    ogm_scale = grids.ogm_scale
+    assert len(ogm_cells) == len(nearest)
 
-    assert np.allclose(item['gridmap_scale'][0], ogm_scale)
+    if not len(ogm_cells):
+        return [], []
 
-    segments   = item['nearest_segments']
-    ogm_cells  = item['gridmap_cells'][0]
-    ogm_origin = np.r_[0.0, 0.0]
-    ogm        = OccupancyGrid(ogm_cells,
-                               origin_xy=ogm_origin,
-                               scale_xy=ogm_scale)
+    scale      = torch.as_tensor(grids.ogm_scale/2.0, device=device)
+    recovereds = recover_all(torch.tensor(ogm_cells, device=device), scale)
 
-    recovered = item.pop('recovered')
-    recovered, target = diff(ogm, segments, recovered, grids)
+    inputs, targets = [], []
+    for cells, segments, recovered in zip(ogm_cells, nearest, recovereds):
+        ogm = OccupancyGrid(cells, origin_xy=np.r_[0.0, 0.0], scale_xy=grids.ogm_scale)
+        recovered, target = diff(ogm, segments, recovered, grids)
+        inputs.append(recovered)
+        targets.append(target)
 
-    item = item.copy()
-    item['input_segments'] = recovered
-    item['predict_segments'] = target
-
-    return item
+    return inputs, targets
 
 
 @stats.measure_func
@@ -158,77 +163,89 @@ def recover_all(ogm_cells, scale) -> list[np.ndarray]:
     return [grid[mask].numpy(force=True) for (grid, mask) in zip(recovered_grids, masks)]
 
 
-_ap = argparse.ArgumentParser()
+_ap = argparse.ArgumentParser(description='Recompute input_segments and predict_segments of '
+                              'dataset files. Writes a new file with the other columns as they are, '
+                              'and replaces it atomically.')
 _ap.add_argument('--debug', '-d', default=False, action='store_true')
 _ap.add_argument('--test-item-num', type=int, help='Test a specific item number')
-_ap.add_argument('dirs', nargs='+', type=Path, help='Stacked array directories to show')
+_ap.add_argument('--output-dir', '-o', type=Path, help='Write here (default: replace the input files)')
+_ap.add_argument('paths', nargs='+', help='Dataset files, directories or globs')
 
 
-def process_dir(dirpath, grids: Grids, device='cuda', *, chunk_size=128):
-    full_index = stackarrs.load(dirpath)
-    full_items = []
-    num_items = full_index['num_items']
+def process_file(path: Path, out_path: Path, grids: Grids, cfg: Config, device='cpu'):
+    from ..config import to_dict
 
-    item_nums = range(num_items)
+    ds   = Dataset(path, sidecars=False)
+    plan = ds.plan
 
+    dataset_cfg = to_dict(cfg.dataset)
+    dataset_cfg.pop('paths', None)
+    if dataset_cfg != plan.config.get('dataset'):
+        log.warning('%s: dataset config differs from the one stored, storing the current one', path)
+
+    # nearest_segments() uses the stored config, since it decided the data.
+    new_plan = replace(plan, uuid=Plan(plan='', source='', walls=None).uuid,
+                       config=dict(plan.config, dataset=dataset_cfg),
+                       created_by='floorist.g2.annotate_ms')
+
+    batches = ds.record_batches()
     if sys.stdout.isatty():
-        print('processing', dirpath)
         try:
             from tqdm.auto import tqdm
         except ImportError:
             pass
         else:
-            item_nums = tqdm(item_nums, 'processing items', leave=False, smoothing=0.01)
+            batches = tqdm(batches, f'annotating {path.name}', leave=False)
 
-    item_nums = iter(item_nums)
+    columns = {name: ColumnSpec.from_field(f) for name, f in zip(ds._main.schema.names, ds._main.schema)}
+    seg_names = (MODALITY_FIELDS['context_segments'], MODALITY_FIELDS['target_segments'])
 
-    for index in stackarrs.chunked_subindexes(full_index, num_items_chunk=chunk_size):
+    with Writer(out_path, columns, new_plan.to_json(), overwrite=True) as w:
+        for batch in batches:
+            cells   = from_arrow(batch.column('gridmap_cells'), columns['gridmap_cells']).values
+            origins = from_arrow(batch.column('gridmap_origin'), columns['gridmap_origin']).values
+            rotmats = from_arrow(batch.column('gridmap_rotmat'), columns['gridmap_rotmat']).values
+            nearest = [nearest_segments(plan, {'gridmap_origin': o, 'gridmap_rotmat': r})
+                       for o, r in zip(origins, rotmats)]
+            inputs, targets = annotate(cells, nearest, grids, device=device)
+            arrays = {seg_names[0]: to_arrow(inputs, columns[seg_names[0]]),
+                      seg_names[1]: to_arrow(targets, columns[seg_names[1]])}
+            w.write_batch(pa.RecordBatch.from_arrays(
+                [arrays.get(name, batch.column(name)) for name in columns], schema=w.schema))
 
-        scale      = torch.as_tensor(grids.ogm_scale/2.0, device=device)
-        ogm_cells  = torch.tensor(index['arrays']['gridmap_cells'], device=device)
-        recovereds = recover_all(ogm_cells, scale)
-
-        items = stackarrs.iter_items(index)
-
-        full_items.extend([update_item(dict(item, item_num=item_num, recovered=recovered), grids)
-                          for item, recovered, item_num in zip(items, recovereds, item_nums)])
-
-    stackarrs.save(full_index.dirpath, full_items, overwrite=True)
+    log.info('%s: %d rows annotated, written to %s', path, len(ds), out_path)
 
 
-def test_item_num(dirpath, grids: Grids, item_num, device='cuda'):
+def test_item_num(path, grids: Grids, item_num, device='cpu'):
 
     print('testing annotation of a specific item number')
-    print('processing', dirpath)
+    print('processing', path)
     print('item_num', item_num)
 
-    index      = stackarrs.load(dirpath)
-    item       = stackarrs.entry_item(index, index['entries'][item_num])
-    scale      = torch.as_tensor(grids.ogm_scale/2.0, device=device)
-    ogm_cells  = torch.tensor(item['gridmap_cells'], device=device)
-    [recovered] = recover_all(ogm_cells, scale)
-
-    update_item(dict(item, item_num=item_num, recovered=recovered), grids)
+    ds      = Dataset(path)
+    cells   = ds.column('gridmap_cells')[item_num]
+    nearest = ds.nearest_segments(item_num)
+    [recovered], [target] = annotate(cells[None], [nearest], grids, device=device)
+    print(f'{len(recovered)} input segments, {len(target)} predict segments')
 
 
 @torch.no_grad()
 def main(args=None):
-    import logcolor  # type: ignore[import-untyped]
     cfg, args = parse_args(args, parser=_ap)
-    logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
+    # floorist/__init__.py has set up logging.
+    logging.root.setLevel(logging.DEBUG if args.debug else logging.INFO)
 
     grids = Grids.from_dataset(cfg.dataset)
+    paths = expand_paths(args.paths)
 
-    if not args.test_item_num:
-        jobs = [(process_dir, path, grids, cfg.device) for path in args.dirs]
-    else:
-        [path] = args.dirs  # --test-item-num only works with one path
-        jobs = [(test_item_num, path, grids, args.test_item_num, cfg.device)]
+    if args.test_item_num is not None:
+        [path] = paths  # --test-item-num only works with one path
+        arguments_in_traceback(test_item_num)(path, grids, args.test_item_num, cfg.device)
+        return
 
-    #from ..utils import execute_many
-    #list(execute_many(jobs))
-    for f, *a in jobs:
-        arguments_in_traceback(f)(*a)
+    for path in paths:
+        out_path = path if args.output_dir is None else args.output_dir / path.name
+        arguments_in_traceback(process_file)(path, out_path, grids, cfg, cfg.device)
 
 
 if __name__ == "__main__":

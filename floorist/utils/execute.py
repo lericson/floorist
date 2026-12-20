@@ -63,6 +63,40 @@ def execute_many(jobs, *, max_workers=None, pool_type='thread', print_progress=T
     return res
 
 
+def execute_ordered(jobs, *, executor, max_pending=None, print_progress=True):
+    """Yield results of *jobs* in order as they finish in *executor*. At most
+    *max_pending* jobs (default: twice the workers) are queued or finished but
+    not yet yielded, which bounds memory. Exceptions propagate."""
+
+    if multi_disabled():
+        yield from (f(*a) for f, *a in (tqdm(jobs) if print_progress else jobs))
+        return
+
+    from collections import deque
+    max_workers = getattr(executor, '_max_workers', default_max_workers)
+    max_pending = 2*max_workers if max_pending is None else max_pending
+    jobs_it     = iter(jobs)
+    pending     = deque()
+    pbar        = tqdm(None, total=len(jobs)) if print_progress else None
+
+    try:
+        while True:
+            while len(pending) < max_pending and (job := next(jobs_it, None)) is not None:
+                f, *args = job
+                pending.append(executor.submit(f, *args))
+            if not pending:
+                break
+            result = pending.popleft().result()
+            if pbar is not None:
+                pbar.update()
+            yield result
+    finally:
+        for fut in pending:
+            fut.cancel()
+        if pbar is not None:
+            pbar.close()
+
+
 def multi_disabled():
     return bool(os.environ.get('DISABLE_EXECUTE_MANY'))
 

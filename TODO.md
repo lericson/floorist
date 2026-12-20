@@ -20,6 +20,12 @@ code that the Floorist model, its data generation and its evaluation import.
 - Ship the train and test split as explicit lists, split by building
   (`test_dirpaths.txt` holds plans from A0043001, A0043002 and A0043004).
   `exp_*/experiment` currently trains on every plan directory.
+- Datasets are Arrow IPC files, one per floor plan (`floorist/dataset.py`).
+  `make_dataset.sh` writes them directly. Old stackarrs directories (such as
+  `tiny_dataset`) convert with `python -m floorist.dataset convert DIR... -o OUT`,
+  keeping their segments. The split lists should name `.arrow` files.
+  `exp_*/experiment` globs `dataset_15x15_121x121_andy/*`, which works for a
+  directory of `.arrow` files too (sidecar directories are skipped).
 
 ## Experiments and paper results
 
@@ -105,6 +111,14 @@ People run models from it in one of these ways:
    become one later.
 
 The datasets would go in a separate Hub *dataset* repo, if the license allows it.
+`datasets` is built on Arrow, but loads Parquet (or its own Arrow stream cache)
+rather than our IPC files. Publishing is a Parquet export, a few lines of pyarrow:
+`pq.write_table(pa.ipc.open_file(path).read_all(), out)` per plan, with the
+fixed-size lists kept (`datasets` reads them as `Sequence(length=n)`). The plan
+metadata (walls, config) is in the schema metadata, which Parquet keeps, but
+`datasets` drops it, so also write it as a JSON file per plan, and describe the
+columns in the dataset card. Sidecar columns (predictions, evaluation results)
+are not part of the dataset.
 
 What the mixin requires of the code:
 
