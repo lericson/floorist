@@ -7,4 +7,4 @@ done
 set -x
 device="$(../../select_gpu.sh)"
 #sleep 3600
-CONFIG=../config.py exec "../../env/bin/python3" -m floorist.g2.main --device="$device" "${args[@]}"
+exec "../../env/bin/python3" -m floorist.g2.main --device="$device" --model=cnn --training=cnn "${args[@]}"

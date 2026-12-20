@@ -7,4 +7,4 @@ for arg; do
 done
 [[ "$has_args" != yes ]] && args+=( /ds/kth_floorplans/dataset_30x30_121x121_bart/* )
 set -x
-CONFIG=../config.py exec "../../env/bin/python3" -m floorist.g2.main --device="$device" "${args[@]}"
+exec "../../env/bin/python3" -m floorist.g2.main --device="$device" --dataset=kth_30m --model=floorist_30m --training=batch_size_1 "${args[@]}"
