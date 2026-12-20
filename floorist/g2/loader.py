@@ -229,13 +229,13 @@ def batch_iters_from_config(*, cycle=True, shuffle=True) -> tuple[Iterator[Batch
 
 
 def _load_example(exref: ExampleRef) -> Example[torch.Tensor]:
-    from config import device
+    from config import device, dtype
     item = stackarrs.entry_item(*exref)
     for arr in item.values():
         numpy_madvise.willneed(arr)
     for arr in item.values():
         numpy_madvise.prefault(arr)
-    example = Example.from_item(item).torch(device=device)
+    example = Example.from_item(item).torch(device=device, dtype=dtype)
     return example
 
 

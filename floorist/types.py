@@ -90,9 +90,9 @@ class Example(Generic[ArrayTypeA]):
             cls = Example.Modalities[np.ndarray]
             return cls(image=image, segments=segments, sequence=sequence)
 
-        def torch(self: Example.Modalities[np.ndarray], device: torch.device | None = None) -> Example.Modalities[torch.Tensor]:
+        def torch(self: Example.Modalities[np.ndarray], device: torch.device | None = None, dtype: torch.dtype | None = None) -> Example.Modalities[torch.Tensor]:
             image    = torch.as_tensor(self.image, device=device)    if self.image is not None else None
-            segments = torch.as_tensor(self.segments, device=device) if self.segments is not None else None
+            segments = torch.as_tensor(self.segments, device=device, dtype=dtype) if self.segments is not None else None
             sequence = torch.as_tensor(self.sequence, device=device) if self.sequence is not None else None
             cls = Example.Modalities[torch.Tensor]
             return cls(image=image, segments=segments, sequence=sequence)
@@ -113,10 +113,10 @@ class Example(Generic[ArrayTypeA]):
         smp_np = self.sample.numpy(force=force)
         return Example(context=ctx_np, target=tgt_np, sample=smp_np)
 
-    def torch(self: Example[np.ndarray], device: torch.device | None = None) -> Example[torch.Tensor]:
-        ctx_th = self.context.torch(device=device)
-        tgt_th = self.target.torch(device=device)
-        smp_th = self.sample.torch(device=device)
+    def torch(self: Example[np.ndarray], device: torch.device | None = None, dtype: torch.dtype | None = None) -> Example[torch.Tensor]:
+        ctx_th = self.context.torch(device=device, dtype=dtype)
+        tgt_th = self.target.torch(device=device, dtype=dtype)
+        smp_th = self.sample.torch(device=device, dtype=dtype)
         return Example(context=ctx_th, target=tgt_th, sample=smp_th)
 
     @classmethod
