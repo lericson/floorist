@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "floorist"
+version = "0.1"
+description = "Floorist"
+authors = [{name = "Ludvig Ericson", email = "ludvig@lericson.se"}]
+license = {text = "Ask me and I'll tell you"}
+#homepage = "https://github.com/lericson/floorist"
+
+dependencies = [
+    "logcolor",
+    "networkx",
+    #"numba", Until numba fixes issue #9816
+    "numba<0.60",
+    "numpy<2.0",
+    "Pillow",
+    "requests",
+    "scikit-image",
+    "scikit-learn",
+    "scipy",
+    "tqdm",
+    "torch",
+]
+
+[tool.setuptools]
+packages = ["floorist"]
+py-modules = ["stackarrs", "numpy_madvise"]
+
+[project.scripts]
+stackarrs = "stackarrs:main"
+
+[tool.mypy]
+plugins = ["numpy.typing.mypy_plugin"]
+strict_equality = true
+mypy_path = "stubs"
+exclude = ["env/*", "floorist/train.py", "floorist/bev_sampler.py",
+           "floorist/modules.py", "floorist/quant.py",
+           "floorist/panotools/*", "floorist/configs/*",
+           "floorist/polylines/tf.py"]
+
+[tool.ruff]
+ignore = ["E731", "E741"]
+line-length = 130

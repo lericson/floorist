@@ -1,0 +1,15 @@
+tmp
+.DS_Store
+/ds
+/env
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+/*/output
+/*/loss.csv
+/*/model.pt
+/*/config_dump.py
+/notebooks/frame-*.png
+/tiny_dataset
+*.bak

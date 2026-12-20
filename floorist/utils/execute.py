@@ -1,0 +1,73 @@
+import os
+import warnings
+from concurrent.futures import (ProcessPoolExecutor, ThreadPoolExecutor,
+                                as_completed)
+
+
+def tqdm(it, *a, **kw):
+    try:
+        from tqdm import tqdm as actual
+    except ImportError:
+        warnings.warn('tqdm not installed!')
+        return it
+    else:
+        return actual(it, *a, **kw)
+
+
+_cpu_count = os.cpu_count()
+assert _cpu_count is not None
+default_max_workers = _cpu_count*3//4 + 1
+
+
+def execute_seq(jobs, *, print_progress=True):
+    if print_progress:
+        jobs = tqdm(jobs)
+    return [f(*a) for f, *a in jobs]
+
+
+def execute_many(jobs, *, max_workers=None, pool_type='thread', print_progress=True):
+
+    if multi_disabled():
+        return execute_seq(jobs, print_progress=print_progress)
+
+    max_workers = default_max_workers if max_workers is None else max_workers
+
+    n = len(jobs)
+
+    pool_cls = {'process': ProcessPoolExecutor,
+                'thread': ThreadPoolExecutor}[pool_type]
+
+    with pool_cls(max_workers=max_workers) as executor:
+
+        futs = {executor.submit(f, *args): i for (i, (f, *args)) in enumerate(jobs)}
+        completed = as_completed(futs)
+        res = [None]*n
+
+        if print_progress:
+            completed = tqdm(completed, total=n)
+
+        for fut in completed:
+            i = futs[fut]
+            try:
+                res_i = fut.result()
+            except Exception:
+                print(f'{jobs[i]} failed')
+                import traceback
+                traceback.print_exc()
+                executor.shutdown(wait=False, cancel_futures=True)
+            else:
+                res[i] = res_i
+
+    return res
+
+
+def multi_disabled():
+    return bool(os.environ.get('DISABLE_EXECUTE_MANY'))
+
+
+def force_single():
+    os.environ['DISABLE_EXECUTE_MANY'] = 'yes'
+
+
+def multi_map(f, *its, **kw):
+    return execute_many([(f, args) for args in zip(*its)], **kw)

@@ -1,0 +1,229 @@
+#!/usr/bin/env python
+# coding: utf-8
+
+import argparse
+import logging
+import random
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeAlias
+
+import numpy as np
+import stackarrs
+from scipy.spatial import KDTree  # type: ignore[import-untyped]
+
+from .. import figcon, floorplans, floorplans_kth, stats
+from ..g2.segorder import order_segments
+from ..polylines import dedupe, distance_lines_points, extend_segments, njit
+from ..utils import execute_many
+from .lidar import LIDAR, LIDARScan, lidar_scan
+from .occupancy_grid import OccupancyGrid, render_gridmap
+
+Position: TypeAlias = np.ndarray
+PointCloud: TypeAlias = np.ndarray
+SegmentArray: TypeAlias = np.ndarray
+
+log = logging.getLogger(__name__)
+
+
+figcon.setdefault('lidar_num_points', 720)
+figcon.setdefault('lidar_r_max', 4.5)
+
+
+@dataclass
+class Environment:
+    floorplan: floorplans.FloorPlan
+    lidar:     LIDAR
+
+    def __post_init__(self):
+        if self.floorplan is None:
+            return
+        from ..sample import extract_segments
+        extract = extract_segments(self.floorplan, transparency=True)
+        self.extract          = extract
+        self.occlusions       = extend_segments(extract.walls, 1e-3)
+        self.outlines         = extract.outlines
+        self.windows_interior = extract.windows_interior
+        self.windows_exterior = extract.windows_exterior
+        self.segments         = extract.walls.copy()
+        self.segments         = dedupe(self.segments)
+
+    def lidar_scan(self, x, y):
+        return lidar_scan(self.lidar, self.occlusions, x, y)
+
+    @property
+    def floorplan_filepath_str(self):
+        if self.floorplan is not None:
+            return str(self.floorplan.filepath)
+
+
+@dataclass
+class Sample:
+    env:           Environment
+    scan:          LIDARScan
+    wall_points:   PointCloud
+    window_points: PointCloud
+    gridmap:       OccupancyGrid
+    near_segments: SegmentArray
+
+    @property
+    def position(self) -> Position:
+        return self.scan.position
+
+    def to_dict(s) -> dict:
+        return {'floorplan':        s.env.floorplan_filepath_str,
+                'scan_position':    s.position[None],
+                'scan_points':      s.scan.points,
+                'gridmap_origin':   s.gridmap.origin_xy[None],
+                'gridmap_rotation': s.gridmap.rotation_xy[None],
+                'gridmap_scale':    s.gridmap.scale_xy[None],
+                'gridmap_cells':    s.gridmap[None],
+                'nearest_segments': s.near_segments}
+
+
+@njit
+def is_inside(points, origin, sidelen):
+    n = len(points)
+    result = np.zeros(n, dtype=np.bool_)
+    for i in range(n):
+        result[i] = np.all(np.abs(points[i] - origin) < sidelen/2)
+    return result
+
+
+def samples_iter(env, path):
+
+    from config import dataset_scale, image_shape, max_num_segments_sample
+
+    ogm_scale = np.broadcast_to(dataset_scale, (2,))
+    *ogm_shape, im_c = image_shape
+    assert im_c == 1
+
+    segs = env.segments
+
+    #seen = np.zeros(len(segs), dtype=np.bool_)
+    scans = [None] * len(path)
+    all_wall_hits   = np.zeros((0, 2))
+    all_window_hits = np.zeros((0, 2))
+
+    max_scan_dist = np.linalg.norm(ogm_scale/2) + env.lidar.r_max
+
+    path_tree = KDTree(path)
+
+    for t, (x, y) in stats.timed_iter(enumerate(path), name='sampling loop'):
+
+        scan = env.lidar_scan(x, y)
+
+        with stats.timed('compute parameters'):
+
+            # Find walls by which rays terminated.
+            wall_hits = scan.points[scan.hits]
+
+            # Find window points from wall points (windows < walls.)
+            d = distance_lines_points(env.windows_exterior, wall_hits)
+            # TODO Magic Constant
+            window_hits = wall_hits[np.any(d < 5e-2, axis=0)]
+            del d
+
+            scans[t] = scan
+            all_wall_hits   = np.concatenate((  all_wall_hits,   wall_hits))
+            all_window_hits = np.concatenate((all_window_hits, window_hits))
+
+            #nearby_scans = [s for s in scans if dist(s, (x, y)) < max_scan_dist]
+            nearby_scan_inds = path_tree.query_ball_point(scan.position, r=max_scan_dist)
+            # Make sure t is last
+            t_ind = nearby_scan_inds.index(t)
+            nearby_scan_inds[t_ind], nearby_scan_inds[-1] = nearby_scan_inds[-1], t
+            nearby_scans = [scans[i] for i in nearby_scan_inds if scans[i] is not None]
+
+            wall_hits_inside   = all_wall_hits[is_inside(all_wall_hits, scan.position, ogm_scale)]
+            window_hits_inside = all_window_hits[is_inside(all_window_hits, scan.position, ogm_scale)]
+
+        assert nearby_scans[-1] is scan
+
+        gridmap = render_gridmap(nearby_scans, wall_hits_inside, window_hits_inside,
+                                 scale=ogm_scale, shape=ogm_shape)
+
+        with stats.timed('segment selection'):
+            near_segs = (segs - gridmap.origin_xy) @ gridmap.rotmat_xy
+            near_segs = order_segments(near_segs, order='distance')
+            near_segs = near_segs[:max_num_segments_sample]
+
+        yield Sample(env,
+                     scan,
+                     np.array(all_wall_hits).reshape(-1, 2),
+                     np.array(all_window_hits).reshape(-1, 2),
+                     gridmap,
+                     near_segs.reshape(-1, 2, 2))
+
+
+def sample_dicts(env, path):
+    rv = [s.to_dict() for s in samples_iter(env, path)]
+    return rv
+
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument('filenames', nargs='+', type=Path, help='XML or SVG files to show')
+_ap.add_argument('--single', '-1', default=False, action='store_true', help='No multithreading')
+_ap.add_argument('--force', '-f', default=False, action='store_true', help='Overwrite existing')
+_ap.add_argument('--output-dir', '-o', default='lidar_samples', help='Name of output directory')
+_ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
+_ap.add_argument('--lidar-num-points', default=720, type=int)
+_ap.add_argument('--lidar-r-max', default=4.5, type=float)
+
+
+def lidar_from_config(num_points=720, r_max=4.5) -> LIDAR:
+    from config import lidar_num_points, lidar_r_max
+    return LIDAR(num_points=lidar_num_points, r_max=lidar_r_max)
+
+
+def main():
+    #ds = datasets.load('kth:' + str(Path.home() / 'ds' / 'KTH_CampusValhallavagen_Floorplan_Dataset_RAW' / '**' / '*.xml'))
+    #ds = datasets.load('kth:' + str(Path.home() / 'ds' / 'KTH_CampusValhallavagen_Floorplan_Dataset_RAW' / 'A0043022' / '*.xml'))
+    #ds.xmls = [random.choice(ds.xmls)]
+    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052755.xml']
+    #print(ds.xmls)
+    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052755.xml']
+    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052752.xml']
+
+    figcon.autoload()
+    figcon.dump(save_file='config_dump_sampler.py')
+
+    args = _ap.parse_args(figcon.config)
+    floorplans = floorplans_kth.load_all(args.filenames)
+
+    if args.single:
+        from floorist.utils.execute import force_single
+        force_single()
+
+    from .path_sampler import sample_paths
+
+    lidar = lidar_from_config()
+
+    for i, floorplan in enumerate(floorplans):
+
+        log.info(f'[{i+1}/{len(floorplans)}] processing {floorplan.filepath}')
+
+        dirpath = floorplan.filepath.with_suffix('') / args.output_dir
+        if not args.force and dirpath.exists():
+            log.warning('sample dir exist, skipping (--force?)')
+            continue
+
+        paths = sample_paths(floorplan)
+        random.shuffle(paths)
+
+        env = Environment(floorplan, lidar)
+
+        log.info(f'generating data from {len(paths)} sampled paths')
+        jobs = [(sample_dicts, env, path) for path in paths]
+        all_samples = []
+        for samples in execute_many(jobs):
+            all_samples.extend(samples)
+        stackarrs.save(dirpath, all_samples, overwrite=args.force)
+
+    if args.print_timing:
+        stats.print_summary()
+        stats.clear(local=False)
+
+
+if __name__ == "__main__":
+    main()
