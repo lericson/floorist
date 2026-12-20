@@ -11,15 +11,13 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
-import stackarrs
 from scipy.spatial import KDTree  # type: ignore[import-untyped]
 
 from .. import floorplans, floorplans_kth, stats
-from ..config import Config, DatasetConfig, SamplerConfig, parse_args
-from ..g2.segorder import order_segments
+from ..config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict
+from ..dataset import SUFFIX, Plan, Writer, schema_columns, select_nearest
 from ..polylines import dedupe, distance_lines_points, extend_segments, njit
-from ..utils import execute_many
-from ..utils.execute import default_max_workers
+from ..utils.execute import default_max_workers, execute_ordered
 from .lidar import LIDAR, LIDARScan, lidar_scan
 from .occupancy_grid import OccupancyGrid, render_gridmap
 
@@ -74,14 +72,14 @@ class Sample:
         return self.scan.position
 
     def to_dict(s) -> dict:
-        return {'floorplan':        s.env.floorplan_filepath_str,
-                'scan_position':    s.position[None],
+        "Columns of the sample, without the annotation"
+        return {'scan_position':    s.position,
                 'scan_points':      s.scan.points,
-                'gridmap_origin':   s.gridmap.origin_xy[None],
-                'gridmap_rotation': s.gridmap.rotation_xy[None],
-                'gridmap_scale':    s.gridmap.scale_xy[None],
-                'gridmap_cells':    s.gridmap[None],
-                'nearest_segments': s.near_segments}
+                'gridmap_origin':   s.gridmap.origin_xy,
+                'gridmap_rotation': s.gridmap.rotation_xy,
+                'gridmap_rotmat':   s.gridmap.rotmat_xy,
+                'gridmap_scale':    s.gridmap.scale_xy,
+                'gridmap_cells':    np.asarray(s.gridmap)}
 
 
 @njit
@@ -151,9 +149,8 @@ def samples_iter(env, path, dataset: DatasetConfig):
                                  scale=ogm_scale, shape=ogm_shape)
 
         with stats.timed('segment selection'):
-            near_segs = (segs - gridmap.origin_xy) @ gridmap.rotmat_xy
-            near_segs = order_segments(near_segs, order='distance')
-            near_segs = near_segs[:dataset.max_num_segments_sample]
+            near_segs = select_nearest(segs, gridmap.origin_xy, gridmap.rotmat_xy,
+                                       dataset.max_num_segments_sample)
 
         yield Sample(env,
                      scan,
@@ -164,16 +161,38 @@ def samples_iter(env, path, dataset: DatasetConfig):
                      near_segs.reshape(-1, 2, 2))
 
 
-def sample_dicts(env, path, dataset):
-    rv = [s.to_dict() for s in samples_iter(env, path, dataset)]
-    return rv
+def path_columns(env, path, dataset: DatasetConfig) -> dict[str, list]:
+    "Annotated samples along *path*, as columns of per-sample arrays"
+    from ..g2.annotate_ms import Grids, annotate
+
+    samples = list(samples_iter(env, path, dataset))
+    if not samples:
+        return {}
+
+    dicts   = [s.to_dict() for s in samples]
+    columns = {k: [d[k] for d in dicts] for k in dicts[0]}
+
+    # Marching squares over the whole path at once. It is cheap next to the
+    # LIDAR simulation, so it runs here in the worker, on CPU.
+    cells = np.stack(columns['gridmap_cells'])
+    columns['input_segments'], columns['predict_segments'] = \
+        annotate(cells, [s.near_segments for s in samples], Grids.from_dataset(dataset), device='cpu')
+
+    return columns
+
+
+def _init_worker():
+    # Many workers, small images: one torch thread each.
+    import torch
+    torch.set_num_threads(1)
 
 
 _ap = argparse.ArgumentParser()
 _ap.add_argument('filenames', nargs='+', type=Path, help='XML or SVG files to show')
 _ap.add_argument('--single', '-1', default=False, action='store_true', help='No multithreading')
 _ap.add_argument('--force', '-f', default=False, action='store_true', help='Overwrite existing')
-_ap.add_argument('--output-dir', '-o', default='lidar_samples', help='Name of output directory')
+_ap.add_argument('--output-dir', '-o', type=Path, default=Path('.'),
+                 help='Write OUTPUT_DIR/<building>_<plan>.arrow (default: current directory)')
 _ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
 _ap.add_argument('--seed', default=None, type=int, help='Seed random generators (per floor plan)')
 _ap.add_argument('--threads', default=False, action='store_true',
@@ -209,7 +228,7 @@ def main():
     if args.threads:
         pool = ThreadPoolExecutor(max_workers=default_max_workers)
     else:
-        pool = ProcessPoolExecutor(max_workers=default_max_workers)
+        pool = ProcessPoolExecutor(max_workers=default_max_workers, initializer=_init_worker)
 
     with pool:
         for i, floorplan in enumerate(floorplans):
@@ -221,12 +240,16 @@ def main():
         stats.clear(local=False)
 
 
+def plan_name(floorplan) -> str:
+    return f"{floorplan.filepath.parent.name}_{floorplan.filepath.stem}"
+
+
 def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
     from .path_sampler import sample_paths
 
-    dirpath = floorplan.filepath.with_suffix('') / args.output_dir
-    if not args.force and dirpath.exists():
-        log.warning('sample dir exist, skipping (--force?)')
+    out_path = args.output_dir / f'{plan_name(floorplan)}{SUFFIX}'
+    if not args.force and out_path.exists():
+        log.warning('%s exists, skipping (--force?)', out_path)
         return
 
     # Seed per floor plan so output does not depend on which other floor
@@ -242,12 +265,25 @@ def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
 
     env = Environment(floorplan, lidar, cfg.sampler)
 
+    dataset_cfg = to_dict(cfg.dataset)
+    dataset_cfg.pop('paths', None)
+    plan = Plan(plan=plan_name(floorplan), source=str(floorplan.filepath), walls=env.segments,
+                config={'dataset': dataset_cfg, 'sampler': to_dict(cfg.sampler)},
+                created_by='floorist.lisa', extra={'seed': args.seed})
+
     log.info(f'generating data from {len(paths)} sampled paths')
-    jobs = [(sample_dicts, env, path, cfg.dataset) for path in paths]
-    all_samples = []
-    for samples in execute_many(jobs, executor=pool):
-        all_samples.extend(samples)
-    stackarrs.save(dirpath, all_samples, overwrite=args.force)
+    jobs = [(path_columns, env, path, cfg.dataset) for path in paths]
+    num_items = 0
+    with Writer(out_path, schema_columns(cfg.dataset.image_shape), plan.to_json(),
+                overwrite=args.force) as writer:
+        for columns in execute_ordered(jobs, executor=pool):
+            if not columns:
+                continue
+            n = len(columns['gridmap_cells'])
+            columns['item_num'] = np.arange(num_items, num_items + n)
+            num_items += n
+            writer.write(columns)
+    log.info('%d samples written to %s', num_items, out_path)
 
 
 if __name__ == "__main__":
