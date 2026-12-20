@@ -21,6 +21,25 @@ code that the Floorist model, its data generation and its evaluation import.
   (`test_dirpaths.txt` holds plans from A0043001, A0043002 and A0043004).
   `exp_*/experiment` currently trains on every plan directory.
 
+## Experiments and paper results
+
+Runs never set `comment`. The paper evaluation (`notebooks/Floorist_Eval_Summary.ipynb`
+on `traj`, "EVALUATION and FIGURES for PAPER") names models by the first 6
+characters of the urlsafe base64 SHA-256 of `model.pt`, the key `predict.py`
+writes. Loss curves (`notebooks/Loss_Curves.ipynb`) name runs directly.
+
+| Experiment | Checkpoint (key) | Used in |
+|---|---|---|
+| `exp_1a_121` | `pretrained/base_model` (`8yJzIz`) | IG evaluation, 15x15 m, lidar r=4.5 and r=9; loss curves "base" |
+| `exp_1a_121_30` | not local (`PmiXvI`) | IG evaluation, 30x30 m, r=4.5 and r=9 |
+| `exp_4_cnn` | not local (`KM2uyo`, likely) | "dense" comparison in the 15x15 evaluation; loss curves "unet" |
+| `exp_1a_121_shared` | not local | loss curves "shared" |
+| `exp_2a_121_nogrid` | not local | loss curves "nogrid" |
+| `exp_2b_121_nosegs` | not local | loss curves "nosegs" |
+| `exp_3a_121_nowindow` | `pretrained/no_windows` (`gXAjUK`), run `20230919_173112` | loss curves "nowindow" |
+
+Also in the loss curves: `yuge_model/test` and `yuge_model/accum`, which are not in this repo.
+
 ## Before publishing on GitHub
 
 - [ ] Pick a license. `pyproject.toml` currently says "Ask me and I'll tell you".
