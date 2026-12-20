@@ -1,4 +1,5 @@
 import logging
+import random
 
 import numpy as np
 from tqdm import tqdm
@@ -89,9 +90,24 @@ def shortest_paths(positions, dist_grid, cfg: SamplerConfig):
 
     num_possible = len(jobs)
 
-    paths_ij = [np.array(bfs.extract_path(d, s, t))
-                for d, s, t in tqdm(jobs, leave=False)
-                if not np.isinf(d[t])]
+    if cfg.path_choice == 'first':
+        paths_ij = [np.array(bfs.extract_path(d, s, t))
+                    for d, s, t in tqdm(jobs, leave=False)
+                    if not np.isinf(d[t])]
+
+    elif cfg.path_choice == 'sample':
+        def counts_job(state):
+            return bfs.path_log_counts(d_mats[state], costmap=costmap, metric=metric)
+        logn_list = execute_many([(counts_job, state) for state in states])
+        logn_mats = dict(zip(states, logn_list))
+        # Seeds are drawn here, in order, so a seeded run is reproducible.
+        paths_ij = [bfs.sample_path(d, logn_mats[s], s, t, costmap=costmap,
+                                    metric=metric, seed=random.getrandbits(32))
+                    for d, s, t in tqdm(jobs, leave=False)
+                    if not np.isinf(d[t])]
+
+    else:
+        raise ValueError(cfg.path_choice)
 
     paths_xy = [dist_grid.xy(p_ij) for p_ij in paths_ij]
 

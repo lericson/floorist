@@ -176,9 +176,16 @@ class SamplerConfig:
     lidar_num_points: int = 720
     lidar_r_max: float = 4.5
 
+    # Which path between two positions: 'first' descends to the neighbor with
+    # least cost-to-go (near-shortest, biased by neighbor order; the paper's
+    # data), 'sample' draws uniformly among all shortest paths.
+    path_choice: str = 'first'
+
     def __post_init__(self):
         if not math.isclose(self.path_len_max, self.interpolate_dist*self.interpolate_max_points):
             raise ConfigError('path_len_max must equal interpolate_dist*interpolate_max_points')
+        if self.path_choice not in ('first', 'sample'):
+            raise ConfigError(f"path_choice must be 'first' or 'sample', not {self.path_choice!r}")
 
 
 @section

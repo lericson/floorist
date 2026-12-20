@@ -212,6 +212,106 @@ def extract_path(d, source, target, connectivity=8):
     return np.array(path[::-1], dtype=np.int64).reshape(-1, 2)
 
 
+@njit
+def _logaddexp(a, b):
+    if a == -np.inf:
+        return b
+    if b == -np.inf:
+        return a
+    m = max(a, b)
+    return m + np.log1p(np.exp(-abs(a - b)))
+
+
+@njit
+def _is_pred(d, costmap, i, j, i_, j_, dist, rtol):
+    "Is (i_, j_) a predecessor of (i, j) on some shortest path?"
+    return abs(d[i_, j_] + dist + costmap[i, j] - d[i, j]) <= rtol*d[i, j]
+
+
+@njit
+def _path_log_counts_impl(d, costmap, adj, dists, rtol):
+    h, w = d.shape
+    logn = np.full((h, w), -np.inf)
+    order = np.argsort(d.ravel())
+    # The source has the least cost, and predecessors always come earlier.
+    i0, j0 = order[0] // w, order[0] % w
+    logn[i0, j0] = 0.0
+    for k in range(1, order.shape[0]):
+        i, j = order[k] // w, order[k] % w
+        if np.isinf(d[i, j]):
+            break
+        acc = -np.inf
+        for n in range(adj.shape[0]):
+            i_, j_ = i + adj[n, 0], j + adj[n, 1]
+            if not (0 <= i_ < h and 0 <= j_ < w):
+                continue
+            if _is_pred(d, costmap, i, j, i_, j_, dists[n], rtol):
+                acc = _logaddexp(acc, logn[i_, j_])
+        logn[i, j] = acc
+    return logn
+
+
+@njit
+def _sample_path_impl(d, costmap, logn, si, sj, ti, tj, adj, dists, rtol, seed):
+    "Walk back from target, picking each predecessor by its share of shortest paths."
+    np.random.seed(seed)
+    h, w = d.shape
+    path = [(ti, tj)]
+    i, j = ti, tj
+    while (i, j) != (si, sj):
+        r = np.random.random()
+        best_i = best_j = -1
+        cum = 0.0
+        for n in range(adj.shape[0]):
+            i_, j_ = i + adj[n, 0], j + adj[n, 1]
+            if not (0 <= i_ < h and 0 <= j_ < w):
+                continue
+            if not _is_pred(d, costmap, i, j, i_, j_, dists[n], rtol):
+                continue
+            best_i, best_j = i_, j_
+            cum += np.exp(logn[i_, j_] - logn[i, j])
+            if r < cum:
+                break
+        if best_i < 0:
+            return path, 1
+        i, j = best_i, best_j
+        path.append((i, j))
+    return path, 0
+
+
+def _adjacency_arrays(connectivity, metric):
+    neighbors = _adjacency(connectivity, metric)
+    dists = np.array([dist for dist, _, _ in neighbors])
+    adj = np.array([(di, dj) for _, di, dj in neighbors], dtype=np.int64)
+    return adj, dists
+
+
+def path_log_counts(d, *, costmap, metric, connectivity=8, rtol=1e-9):
+    """Natural log of the number of shortest paths from the source of *d* to
+    each cell. Costs within *rtol* count as equal."""
+    adj, dists = _adjacency_arrays(connectivity, metric)
+    return _path_log_counts_impl(d, costmap.astype(d.dtype), adj, dists, rtol)
+
+
+def sample_path(d, logn, source, target, *, costmap, metric, seed, connectivity=8, rtol=1e-9):
+    """Sample a shortest path uniformly at random, given *logn* from
+    path_log_counts. Same output format as extract_path."""
+    adj, dists = _adjacency_arrays(connectivity, metric)
+    path, status = _sample_path_impl(d, costmap.astype(d.dtype), logn,
+                                     *source, *target, adj, dists, rtol, seed)
+    if status != 0:
+        raise ValueError(f'no shortest path from {source} to {target}')
+    return np.array(path[::-1], dtype=np.int64).reshape(-1, 2)
+
+
+def path_cost(path, *, costmap, metric):
+    "Cost of *path* as the BFS counts it, starting with the source cell's cost."
+    steps = np.diff(path, axis=0)
+    return (costmap[tuple(path[0])] +
+            np.linalg.norm(steps @ np.asarray(metric).T, axis=-1).sum() +
+            costmap[path[1:, 0], path[1:, 1]].sum())
+
+
 def costmap(dist_grid):
     # TODO Magic Constants
     costmap = 1e0*np.exp(4e0*(-dist_grid.clip(max=1.5)+dist_grid.min()))

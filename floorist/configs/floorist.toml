@@ -143,3 +143,4 @@ interpolate_dist       = 0.80
 interpolate_max_points = 125
 lidar_num_points       = 720
 lidar_r_max            = 4.5
+path_choice            = "first"
