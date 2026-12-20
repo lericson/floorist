@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from stackarrs import human_size
+from ..utils import human_size
 
 
 def _visit_module(module, name):

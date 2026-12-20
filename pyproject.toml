@@ -18,6 +18,8 @@ dependencies = [
     "numba<0.60",
     "numpy<2.0",
     "Pillow",
+    # pyarrow 23 needs numpy 2
+    "pyarrow<23",
     "requests",
     "scikit-image",
     "scikit-learn",

@@ -49,3 +49,15 @@ def print_arr(*args, axis=Ellipsis):
 __all__ = ['KVHeapQ', 'Tee', 'divisible', 'execute_many', 'execute_seq',
            'implies', 'print_arr', 'split_pct', 'statstr', 'unload_modules',
            'zip_named', 'arguments_in_traceback']
+
+
+def human_size(n) -> str:
+    if n == 1:
+        return '1 byte'
+    elif n < 1024:
+        return f'{n:.0f} bytes'
+    unit, unit_iter = 'bytes', iter('KiB MiB GiB TiB PiB EiB'.split())
+    while 1024 <= n:
+        n /= 1024.0
+        unit = next(unit_iter)
+    return f'{n:.2f} {unit}'
