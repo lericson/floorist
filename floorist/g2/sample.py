@@ -40,7 +40,7 @@ assert torch.all(top_p_logits(torch.tensor([[-10.0,  1.0, 1.0]]), 0.6) == torch.
 
 @stats.measure_func
 def sample(model, contexts, *, segment_sets=None, min_num_segments=1,
-           max_num_segments=None, top_p=0.9, temp=None):
+           max_num_segments=None, top_p=0.8, temp=None):
 
     device = contexts.image[0].device
     num_seqs = len(contexts.image)

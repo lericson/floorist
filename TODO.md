@@ -40,6 +40,30 @@ writes. Loss curves (`notebooks/Loss_Curves.ipynb`) name runs directly.
 
 Also in the loss curves: `yuge_model/test` and `yuge_model/accum`, which are not in this repo.
 
+## Paper numbers to reproduce
+
+From "Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by
+Learning from Floor Plans" (Ericson, Jensfelt; https://lericson.se/papers/Ericson_2024_Floorist.pdf).
+
+Table II, test set, loss in bits per token and maximum-likelihood token accuracy:
+
+| Model | Loss (bits) | Accuracy (%) |
+|---|---|---|
+| Floorist 15x15 m (`exp_1a_121`) | 1.13 | 81.7 |
+| No window labels (`exp_3a`) | 1.17 | 81.3 |
+| Shared vertex embedding (`exp_1a_121_shared`) | 1.20 | 80.8 |
+| No context segments (`exp_2b`) | 1.23 | 80.1 |
+| No image encoder (`exp_2a`) | 1.40 | 78.1 |
+
+Table I, median absolute error of predicted information gain (cells), lidar r=4.5 m:
+naive 1195, U-Net 452, Floorist 15x15 236, Floorist 30x30 276. At r=9 m:
+15x15 1475, 30x30 796.
+
+Setup as stated: AdamW, weight decay 1e-2 (the torch default), lr 1e-4, batch 6
+(30x30: batch 2), 10 % dropout, jitter by the 8 symmetries of the square, top-p
+0.8 for all generation, training stopped when validation loss stopped improving,
+train/test split by building.
+
 ## Before publishing on GitHub
 
 - [ ] Pick a license. `pyproject.toml` currently says "Ask me and I'll tell you".
