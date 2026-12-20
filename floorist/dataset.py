@@ -131,7 +131,7 @@ COLUMNS: dict[str, ColumnSpec] = {
     'gridmap_rotation': ColumnSpec(np.dtype(np.float64), ()),
     'gridmap_rotmat':   ColumnSpec(np.dtype(np.float64), (2, 2)),
     'gridmap_scale':    VEC2,
-    'gridmap_cells':    None,  # type: ignore[dict-item]  # set by schema()
+    'gridmap_cells':    None,  # type: ignore[dict-item]  # shape from the config, see schema_columns()
     'input_segments':   SEGMENTS,
     'predict_segments': SEGMENTS,
 }
