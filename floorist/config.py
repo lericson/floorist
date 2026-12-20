@@ -210,9 +210,20 @@ class TrainingConfig:
     dump_parameters:  bool = False
     detect_anomalies: bool = False
 
-    # Load state dict from model_filename before training, and save to it
-    load:             bool = False
+    # Initialize the model from these weights (a state dict file), e.g. a
+    # pretrained model. Loaded strictly; empty for random initialization.
+    init_from:        str  = ''
+
+    # Continue the run from model_filename and the optimizer state and step in
+    # checkpoint.pt next to it.
+    resume:           bool = False
+
+    # Where weights are saved during training (and read by predict/evaluate)
     model_filename:   str  = './model.pt'
+
+    @property
+    def checkpoint_filename(self) -> Path:
+        return Path(self.model_filename).with_name('checkpoint.pt')
 
     def __post_init__(self):
         if self.report_steps and self.validate_steps % self.report_steps:

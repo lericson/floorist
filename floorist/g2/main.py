@@ -165,8 +165,12 @@ def main(args=None) -> None:
     else:
         raise ValueError(cfg.model)
 
-    if training.load:
-        model.load_state_dict(torch.load(training.model_filename, map_location=device), strict=False)
+    if training.init_from and training.resume:
+        raise ValueError('init_from and resume are mutually exclusive')
+
+    if training.init_from:
+        log.info('initializing model from %s', training.init_from)
+        model.load_state_dict(torch.load(training.init_from, map_location=device), strict=True)
 
     if training.dump_parameters:
         print_module_tree(model, max_depth=30)
@@ -180,9 +184,18 @@ def main(args=None) -> None:
     #optimizer = optim.Adam(model.parameters(), lr=learning_rate, amsgrad=True)
     #scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.8, patience=1000)
 
+    start_step = training.start_step
+
+    if training.resume:
+        log.info('resuming from %s and %s', training.model_filename, training.checkpoint_filename)
+        model.load_state_dict(torch.load(training.model_filename, map_location=device), strict=True)
+        checkpoint = torch.load(training.checkpoint_filename, map_location=device)
+        optimizer.load_state_dict(checkpoint['optimizer'])
+        start_step = checkpoint['step'] + 1
+
     step_iter: Iterable[int]
-    step_iter = range(training.start_step, training.training_steps)
-    step_iter = tqdm(step_iter, unit='batch', initial=training.start_step, total=training.training_steps)
+    step_iter = range(start_step, training.training_steps)
+    step_iter = tqdm(step_iter, unit='batch', initial=start_step, total=training.training_steps)
 
     accumulate_steps = training.accumulate_steps
     report_steps     = training.report_steps
@@ -244,6 +257,8 @@ def main(args=None) -> None:
 
         if 0 < step and divisible(step, save_steps):
             torch.save(model.state_dict(), training.model_filename)
+            torch.save({'optimizer': optimizer.state_dict(), 'step': step},
+                       training.checkpoint_filename)
 
         lr = float(optimizer.param_groups[0]['lr'])
 
