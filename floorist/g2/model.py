@@ -440,8 +440,10 @@ class AutoRegressiveModel(nn.Module):
             lens = [len(seq) for seq in seqs]
             new_seq_len = max(lens) if self.sliced_tensors else self.max_num_tokens
             # Round up so there are few distinct shapes; backends like MPS
-            # cache a compiled graph per shape and run out of memory.
-            new_seq_len = min(-(-new_seq_len // 64) * 64, self.max_num_tokens)
+            # cache a compiled graph per shape and run out of memory. Not
+            # when decoding incrementally, the cache needs the exact length.
+            if start_at is None:
+                new_seq_len = min(-(-new_seq_len // 64) * 64, self.max_num_tokens)
 
             seqs_emb = seqs_emb[:, :new_seq_len]
             inds     = inds[:, :new_seq_len]
