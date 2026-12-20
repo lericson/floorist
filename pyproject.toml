@@ -12,6 +12,7 @@ license = {text = "Ask me and I'll tell you"}
 
 dependencies = [
     "logcolor",
+    "matplotlib",
     "networkx",
     #"numba", Until numba fixes issue #9816
     "numba<0.60",
@@ -26,8 +27,10 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["floorist"]
 py-modules = ["stackarrs", "numpy_madvise"]
+
+[tool.setuptools.packages.find]
+include = ["floorist*"]
 
 [project.scripts]
 stackarrs = "stackarrs:main"
