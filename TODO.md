@@ -15,8 +15,6 @@ code that the Floorist model, its data generation and its evaluation import.
 - [ ] Remove hard-coded paths: `/ds/kth_floorplans/...` in `exp_*/experiment`,
       `../../env/bin/python3`, `select_gpu.sh` (cluster specific).
 - [ ] `exp_*/run` makes git tags on every run. Keep it, but document it.
-- [ ] Strip notebook outputs (`nbstripout`). About 22 MB of the repo is
-      notebook output. `.gitattributes` marks `*.ipynb` as binary, so drop that.
 - [ ] Add a citation (BibTeX) and a link to the paper in the README.
 - [ ] Add a minimal "train on a tiny dataset" path and a CI smoke test.
 - [ ] Decide on `floorist/cnn` (dense-prediction baseline). The `setr` encoder
