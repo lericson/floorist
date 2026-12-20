@@ -116,7 +116,7 @@ def icp_pixel_coords(points, max_iters=50, convergence=1e-8, min_inliers=10):
     #max_dist = np.inf
 
     inp_orig = points
-    ref = grid.xy(np.floor(grid.ij(inp_orig)))
+    ref = grid.xy(grid.ij(inp_orig, dtype=np.int64, floor=True))
 
     R = np.eye(2)
     t = np.r_[0.0, 0.0]

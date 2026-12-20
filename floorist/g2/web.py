@@ -49,7 +49,7 @@ def recover_segments(ogm_cells: torch.Tensor) -> torch.Tensor:
                      scale_ij=ogm_cells.shape)
 
     sort_vertices(recovered)
-    recovered = lg.xy(np.floor(lg.ij(recovered)))
+    recovered = lg.xy(lg.ij(recovered, dtype=np.int64, floor=True))
     recovered = dedupe(recovered)
     recovered = split_along(recovered, dice_grid)
     recovered = split_along(recovered, recovered)

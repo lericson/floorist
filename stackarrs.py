@@ -46,6 +46,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from collections.abc import Set
 from os import PathLike
@@ -187,6 +188,15 @@ class Index(dict):
 IndexLike: TypeAlias = Index | IndexDict
 
 
+def _save_npy(path: str | PathLike[str], arr: npt.ArrayLike) -> None:
+    "Save atomically, so existing mmaps of *path* keep the old file."
+    path = Path(path)
+    tmp_path = path.with_name(f'.{path.name}.tmp')
+    with open(tmp_path, 'wb') as f:
+        np.save(f, arr)
+    os.replace(tmp_path, path)
+
+
 def save_stackarr(dirpath: str | PathLike[str],
                   *,
                   field: str,
@@ -209,8 +219,8 @@ def save_stackarr(dirpath: str | PathLike[str],
     if make_dirs:
         index.dirpath.mkdir(exist_ok=True, parents=True)
 
-    np.save(index.field_array_path(field), stackarr)
-    np.save(index.field_slices_path(field), slices)
+    _save_npy(index.field_array_path(field), stackarr)
+    _save_npy(index.field_slices_path(field), slices)
 
 
 def save_field(dirpath: str | PathLike[str],
@@ -244,11 +254,11 @@ def save(dirpath: str | PathLike[str],
         index.dirpath.mkdir(exist_ok=True, parents=True)
 
     for k, stackarr in index['arrays'].items():
-        np.save(index.field_array_path(k), stackarr)
+        _save_npy(index.field_array_path(k), stackarr)
 
     for k, field in index['fields'].items():
         if 'slices' in field:
-            np.save(index.field_slices_path(k), field['slices'])
+            _save_npy(index.field_slices_path(k), field['slices'])
 
     if save_index:
         with open(index.index_path, 'w') as f:

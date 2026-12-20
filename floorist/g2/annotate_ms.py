@@ -81,7 +81,7 @@ def diff(ogm, segments, recovered):
                      scale_ij=ogm.scale_ij_or_shape)
 
     sort_vertices(recovered)
-    recovered = lg.xy(np.floor(lg.ij(recovered)))
+    recovered = lg.xy(lg.ij(recovered, dtype=np.int64, floor=True))
     recovered = dedupe(recovered)
 
     keep_grid = np.ones(ogm.shape, dtype=np.bool_).squeeze()
@@ -102,7 +102,7 @@ def diff(ogm, segments, recovered):
     # Align these target segments to pixel centers, and deduplicate. This
     # removes overlap in segments due to discretization. It is important to do
     # this AFTER joining the short segments to reduce discretization errors.
-    target = lg.xy(np.floor(lg.ij(target)))
+    target = lg.xy(lg.ij(target, dtype=np.int64, floor=True))
     target = dedupe(target)
 
     # Dice 'em
@@ -149,10 +149,11 @@ def recover_all(ogm_cells, scale) -> list[np.ndarray]:
 _ap = argparse.ArgumentParser()
 _ap.add_argument('--debug', '-d', default=False, action='store_true')
 _ap.add_argument('--test-item-num', type=int, help='Test a specific item number')
+_ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu', help='Torch device')
 _ap.add_argument('dirs', nargs='+', type=Path, help='Stacked array directories to show')
 
 
-def process_dir(dirpath, *, device='cuda', chunk_size=128):
+def process_dir(dirpath, device='cuda', *, chunk_size=128):
     full_index = stackarrs.load(dirpath)
     full_items = []
     num_items = full_index['num_items']
@@ -173,7 +174,7 @@ def process_dir(dirpath, *, device='cuda', chunk_size=128):
     for index in stackarrs.chunked_subindexes(full_index, num_items_chunk=chunk_size):
 
         scale      = torch.as_tensor(ogm_scale/2.0, device=device)
-        ogm_cells  = torch.as_tensor(index['arrays']['gridmap_cells'], device=device)
+        ogm_cells  = torch.tensor(index['arrays']['gridmap_cells'], device=device)
         recovereds = recover_all(ogm_cells, scale)
 
         items = stackarrs.iter_items(index)
@@ -184,7 +185,7 @@ def process_dir(dirpath, *, device='cuda', chunk_size=128):
     stackarrs.save(full_index.dirpath, full_items, overwrite=True)
 
 
-def test_item_num(dirpath, item_num, *, device='cuda'):
+def test_item_num(dirpath, item_num, device='cuda'):
 
     print('testing annotation of a specific item number')
     print('processing', dirpath)
@@ -193,7 +194,7 @@ def test_item_num(dirpath, item_num, *, device='cuda'):
     index      = stackarrs.load(dirpath)
     item       = stackarrs.entry_item(index, index['entries'][item_num])
     scale      = torch.as_tensor(ogm_scale/2.0, device=device)
-    ogm_cells  = torch.as_tensor(item['gridmap_cells'], device=device)
+    ogm_cells  = torch.tensor(item['gridmap_cells'], device=device)
     [recovered] = recover_all(ogm_cells, scale)
 
     update_item(dict(item, item_num=item_num, recovered=recovered))
@@ -206,10 +207,10 @@ def main(args=None):
     logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
 
     if not args.test_item_num:
-        jobs = [(process_dir, path) for path in args.dirs]
+        jobs = [(process_dir, path, args.device) for path in args.dirs]
     else:
         [path] = args.dirs  # --test-item-num only works with one path
-        jobs = [(test_item_num, path, args.test_item_num)]
+        jobs = [(test_item_num, path, args.test_item_num, args.device)]
 
     #from ..utils import execute_many
     #list(execute_many(jobs))

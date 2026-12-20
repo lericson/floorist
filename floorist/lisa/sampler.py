@@ -188,7 +188,7 @@ def main():
     figcon.autoload()
     figcon.dump(save_file='config_dump_sampler.py')
 
-    args = _ap.parse_args(figcon.config)
+    args = _ap.parse_args(namespace=figcon.config)
     floorplans = floorplans_kth.load_all(args.filenames)
 
     if args.single:
