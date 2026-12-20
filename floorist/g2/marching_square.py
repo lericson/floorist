@@ -101,7 +101,8 @@ def march(image: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[torch.
             mask_window = mask[..., si:h-1+si, sj:w-1+sj]
             corner_index[mask_window] = 0
 
-    segments = corner_segments[corner_index.long()].float()
+    # conv2d is not exact on all backends, so round before indexing.
+    segments = corner_segments[corner_index.round().long()].float()
 
     non_null_segments = torch.any(segments[..., 0, :] != segments[..., 1, :], dim=-1)
 

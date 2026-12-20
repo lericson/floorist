@@ -180,7 +180,7 @@ def process_dir(dirpath, device='cuda', *, chunk_size=128):
         items = stackarrs.iter_items(index)
 
         full_items.extend([update_item(dict(item, item_num=item_num, recovered=recovered))
-                          for item_num, item, recovered in zip(item_nums, items, recovereds)])
+                          for item, recovered, item_num in zip(items, recovereds, item_nums)])
 
     stackarrs.save(full_index.dirpath, full_items, overwrite=True)
 
