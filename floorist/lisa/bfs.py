@@ -3,29 +3,77 @@ from functools import lru_cache
 
 import numpy as np
 
-from ..utils import KVHeapQ
 from ..polylines import njit
 
 
 log = logging.getLogger(__name__)
 
 
-@njit('void(float64[:], int64[:, :], float64[:, :], float64[:, :], ListType(Tuple((float64, int64, int64))))')
-def _bfs_impl(qv, qij, grid, costmap, neighbors):
+# The heap below is the same algorithm as utils.KVHeapQ (so items pop in the
+# same order) but keeps keys and (i, j) in flat arrays, avoiding an array
+# allocation per push and pop.
+
+@njit(inline='always')
+def _heap_siftdown(keys, I, J, startpos, pos):
+    new_key, new_i, new_j = keys[pos], I[pos], J[pos]
+    while pos > startpos:
+        parentpos = (pos - 1) >> 1
+        if new_key < keys[parentpos]:
+            keys[pos], I[pos], J[pos] = keys[parentpos], I[parentpos], J[parentpos]
+            pos = parentpos
+            continue
+        break
+    keys[pos], I[pos], J[pos] = new_key, new_i, new_j
+
+
+@njit(inline='always')
+def _heap_siftup(keys, I, J, length, pos):
+    startpos = pos
+    new_key, new_i, new_j = keys[pos], I[pos], J[pos]
+    childpos = 2*pos + 1
+    while childpos < length:
+        rightpos = childpos + 1
+        if rightpos < length and not keys[childpos] < keys[rightpos]:
+            childpos = rightpos
+        keys[pos], I[pos], J[pos] = keys[childpos], I[childpos], J[childpos]
+        pos = childpos
+        childpos = 2*pos + 1
+    keys[pos], I[pos], J[pos] = new_key, new_i, new_j
+    _heap_siftdown(keys, I, J, startpos, pos)
+
+
+@njit
+def _grow(arr, capacity):
+    new = np.empty(capacity, dtype=arr.dtype)
+    new[:len(arr)] = arr
+    return new
+
+
+@njit('void(float64, int64, int64, float64[:, :], float64[:, :], ListType(Tuple((float64, int64, int64))))')
+def _bfs_impl(v0, i0, j0, grid, costmap, neighbors):
     h, w = costmap.shape
     assert grid.shape == costmap.shape
 
-    heap = KVHeapQ(qv, qij)
-    heap.reserve(len(neighbors)*(1 + h + w))
+    capacity = len(neighbors)*(1 + h + w) + 1
+    keys = np.empty(capacity)
+    I = np.empty(capacity, dtype=np.int64)
+    J = np.empty(capacity, dtype=np.int64)
+    keys[0], I[0], J[0] = v0, i0, j0
+    length = 1
 
     #print('begin bfs')
     for it in range(h*w*(h + w)):
 
         #assert len(queue) < costmap.size
-        if len(heap) == 0:
+        if length == 0:
             break
 
-        v, (i, j) = heap.pop()
+        # Pop smallest item
+        length -= 1
+        v, i, j = keys[0], I[0], J[0]
+        if 0 < length:
+            keys[0], I[0], J[0] = keys[length], I[length], J[length]
+            _heap_siftup(keys, I, J, length, 0)
 
         for dist, di, dj in neighbors:
 
@@ -38,13 +86,19 @@ def _bfs_impl(qv, qij, grid, costmap, neighbors):
             v_ = v + dist + costmap[i_, j_]
             if v_ < grid[i_, j_]:
                 grid[i_, j_] = v_
-                heap.push(v_, np.array([i_, j_]))
+                if capacity <= length:
+                    capacity = 7 + 2*capacity
+                    keys = _grow(keys, capacity)
+                    I = _grow(I, capacity)
+                    J = _grow(J, capacity)
+                keys[length], I[length], J[length] = v_, i_, j_
+                length += 1
+                _heap_siftdown(keys, I, J, 0, length - 1)
 
     else:
         #print('broken bfs', it)
         raise ValueError('bfs did not reach end')
     #print('end bfs', it)
-    #print('heap capacity', heap.capacity)
 
 
 @lru_cache
@@ -104,50 +158,58 @@ def bfs(*,
 
     from numba.typed import List
     neighbors = List(neighbors)
-    qv = np.array([v0])
-    qij = np.array([[i0, j0]])
-    _bfs_impl(qv, qij, grid, costmap, neighbors)
+    _bfs_impl(v0, i0, j0, grid, costmap, neighbors)
 
     return grid
 
 
-def extract_path(d, source, target, connectivity=8):
+@njit
+def _extract_path_impl(d, si, sj, ti, tj, adj):
+    "Descend d from target to source. Returns (path, status), status 0 is ok."
     h, w = d.shape
+    path = [(ti, tj)]
+    visited = {ti*w + tj}
+    i, j = ti, tj
+    while (i, j) != (si, sj):
+        # Same as min(nbrs, key=d.__getitem__): first neighbor with least d.
+        best_i = best_j = -1
+        for di, dj in adj:
+            i_, j_ = i + di, j + dj
+            if not (0 <= i_ < h and 0 <= j_ < w):
+                continue
+            if best_i < 0 or d[i_, j_] < d[best_i, best_j]:
+                best_i, best_j = i_, j_
+        i, j = best_i, best_j
+        if np.isinf(d[i, j]):
+            return path, 1
+        if i*w + j in visited:
+            return path, 2
+        visited.add(i*w + j)
+        path.append((i, j))
+    return path, 0
+
+
+def extract_path(d, source, target, connectivity=8):
 
     source = tuple(source)
     target = tuple(target)
 
     # Metric is not important.
-    adj = _adjacency_eye(connectivity)
+    adj = np.array([(di, dj) for _, di, dj in _adjacency_eye(connectivity)], dtype=np.int64)
 
-    state = target
+    path, status = _extract_path_impl(d, *source, *target, adj)
 
-    visited = {state}
-    path = [state]
+    if status == 1:
+        raise ValueError('no path found')
 
-    while state != source:
+    if status == 2:
+        log.warning('path contains a loop.\nsource: {source}\ntarget: {target}\npath:\n{pathstr}'.format(
+            pathstr='\n'.join(map(str, path)),
+            source=source,
+            target=target))
+        raise ValueError('path contains a loop')
 
-        i, j = state
-
-        nbrs = [(i + di, j + dj) for _, di, dj in adj]
-        nbrs = [(i_, j_) for i_, j_ in nbrs if 0 <= i_ < h and 0 <= j_ < w]
-        state = min(nbrs, key=d.__getitem__)
-
-        if np.isinf(d[state]):
-            raise ValueError('no path found')
-
-        if state in visited:
-            log.warning('path contains a loop.\nsource: {source}\ntarget: {target}\npath:\n{pathstr}'.format(
-                pathstr='\n'.join(map(str, path)),
-                source=source,
-                target=target))
-            raise ValueError('path contains a loop')
-
-        visited.add(state)
-        path.append(state)
-
-    path.reverse()
-    return path
+    return np.array(path[::-1], dtype=np.int64).reshape(-1, 2)
 
 
 def costmap(dist_grid):

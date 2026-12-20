@@ -20,6 +20,7 @@ from ..polylines import trim_polyline
 from ..polylines import polyline_length
 from ..polylines import interpolate_polyline
 
+from ..utils import execute_many
 from . import bfs
 from .distgrid import distance_grid
 from .located_grid import LocatedGrid
@@ -83,8 +84,11 @@ def shortest_paths(positions, dist_grid):
 
     log.info('bfs path finding %d states', len(states))
     metric = dist_grid.xy_trans_ij
-    d_mats = {state: bfs.bfs(costmap=costmap, source=state, metric=metric)
-              for state in tqdm(states, leave=False)}
+    # BFS runs in numba without the GIL, so threads parallelize it well.
+    def bfs_job(state):
+        return bfs.bfs(costmap=costmap, source=state, metric=metric)
+    d_list = execute_many([(bfs_job, state) for state in states])
+    d_mats = dict(zip(states, d_list))
 
     jobs = [(d_mats[source], source, target)
             for source in states

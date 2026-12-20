@@ -4,6 +4,8 @@
 import argparse
 import logging
 import random
+import zlib
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias
@@ -16,6 +18,7 @@ from .. import figcon, floorplans, floorplans_kth, stats
 from ..g2.segorder import order_segments
 from ..polylines import dedupe, distance_lines_points, extend_segments, njit
 from ..utils import execute_many
+from ..utils.execute import default_max_workers
 from .lidar import LIDAR, LIDARScan, lidar_scan
 from .occupancy_grid import OccupancyGrid, render_gridmap
 
@@ -85,8 +88,10 @@ class Sample:
 def is_inside(points, origin, sidelen):
     n = len(points)
     result = np.zeros(n, dtype=np.bool_)
+    hx, hy = sidelen[0]/2, sidelen[1]/2
     for i in range(n):
-        result[i] = np.all(np.abs(points[i] - origin) < sidelen/2)
+        result[i] = (np.abs(points[i, 0] - origin[0]) < hx and
+                     np.abs(points[i, 1] - origin[1]) < hy)
     return result
 
 
@@ -118,8 +123,12 @@ def samples_iter(env, path):
             # Find walls by which rays terminated.
             wall_hits = scan.points[scan.hits]
 
-            # Find window points from wall points (windows < walls.)
-            d = distance_lines_points(env.windows_exterior, wall_hits)
+            # Find window points from wall points (windows < walls.) Only
+            # windows within reach of the LIDAR can be near a hit.
+            windows = env.windows_exterior
+            d_pos = distance_lines_points(windows, scan.position[None])[:, 0]
+            windows = windows[d_pos < env.lidar.r_max + 1.0]
+            d = distance_lines_points(windows, wall_hits)
             # TODO Magic Constant
             window_hits = wall_hits[np.any(d < 5e-2, axis=0)]
             del d
@@ -150,8 +159,9 @@ def samples_iter(env, path):
 
         yield Sample(env,
                      scan,
-                     np.array(all_wall_hits).reshape(-1, 2),
-                     np.array(all_window_hits).reshape(-1, 2),
+                     # No copy needed, these are replaced, never modified.
+                     all_wall_hits,
+                     all_window_hits,
                      gridmap,
                      near_segs.reshape(-1, 2, 2))
 
@@ -169,6 +179,9 @@ _ap.add_argument('--output-dir', '-o', default='lidar_samples', help='Name of ou
 _ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
 _ap.add_argument('--lidar-num-points', default=720, type=int)
 _ap.add_argument('--lidar-r-max', default=4.5, type=float)
+_ap.add_argument('--seed', default=None, type=int, help='Seed random generators (per floor plan)')
+_ap.add_argument('--threads', default=False, action='store_true',
+                 help='Sample in threads instead of processes (slower, but --print-timing sees it all)')
 
 
 def lidar_from_config(num_points=720, r_max=4.5) -> LIDAR:
@@ -195,34 +208,53 @@ def main():
         from floorist.utils.execute import force_single
         force_single()
 
-    from .path_sampler import sample_paths
-
     lidar = lidar_from_config()
 
-    for i, floorplan in enumerate(floorplans):
+    # Sampling holds the GIL a lot, so use processes. One pool for all floor
+    # plans, starting workers is slow.
+    if args.threads:
+        pool = ThreadPoolExecutor(max_workers=default_max_workers)
+    else:
+        pool = ProcessPoolExecutor(max_workers=default_max_workers,
+                                   initializer=figcon.autoload)
 
-        log.info(f'[{i+1}/{len(floorplans)}] processing {floorplan.filepath}')
-
-        dirpath = floorplan.filepath.with_suffix('') / args.output_dir
-        if not args.force and dirpath.exists():
-            log.warning('sample dir exist, skipping (--force?)')
-            continue
-
-        paths = sample_paths(floorplan)
-        random.shuffle(paths)
-
-        env = Environment(floorplan, lidar)
-
-        log.info(f'generating data from {len(paths)} sampled paths')
-        jobs = [(sample_dicts, env, path) for path in paths]
-        all_samples = []
-        for samples in execute_many(jobs):
-            all_samples.extend(samples)
-        stackarrs.save(dirpath, all_samples, overwrite=args.force)
+    with pool:
+        for i, floorplan in enumerate(floorplans):
+            log.info(f'[{i+1}/{len(floorplans)}] processing {floorplan.filepath}')
+            process_floorplan(args, floorplan, lidar, pool)
 
     if args.print_timing:
         stats.print_summary()
         stats.clear(local=False)
+
+
+def process_floorplan(args, floorplan, lidar, pool):
+    from .path_sampler import sample_paths
+
+    dirpath = floorplan.filepath.with_suffix('') / args.output_dir
+    if not args.force and dirpath.exists():
+        log.warning('sample dir exist, skipping (--force?)')
+        return
+
+    # Seed per floor plan so output does not depend on which other floor
+    # plans are processed. Workers below draw no random numbers.
+    if args.seed is not None:
+        name = f"{floorplan.filepath.parent.name}/{floorplan.filepath.name}"
+        seed = (args.seed, zlib.crc32(name.encode()))
+        random.seed(str(seed))
+        np.random.seed(seed)
+
+    paths = sample_paths(floorplan)
+    random.shuffle(paths)
+
+    env = Environment(floorplan, lidar)
+
+    log.info(f'generating data from {len(paths)} sampled paths')
+    jobs = [(sample_dicts, env, path) for path in paths]
+    all_samples = []
+    for samples in execute_many(jobs, executor=pool):
+        all_samples.extend(samples)
+    stackarrs.save(dirpath, all_samples, overwrite=args.force)
 
 
 if __name__ == "__main__":

@@ -179,7 +179,10 @@ def recover_axis_alignment(points, hits):
 
 def apply_transform_inplace(x, W, b):
     x -= b
-    np.dot(x, W.T, out=x)
+    # Same as np.dot(x, W.T, out=x) but much faster for x.ndim > 2.
+    x2 = x.reshape(-1, x.shape[-1])
+    assert np.shares_memory(x, x2)
+    x2[...] = x2 @ W.T
 
 
 #def apply_transform(x, W, b):
@@ -226,14 +229,9 @@ def render_gridmap(scans,
                          rotmat_xy=rotmat,
                          scale_xy=scale)
 
-    og = grid.copy()
-
-    rays = None
-
-    for scan in scans:
-        ray_start = scan.position
-        ray_ends  = scan.points
-        rays      = np.stack(np.broadcast_arrays(ray_start, ray_ends), axis=1, out=rays)
+    # Rasterize the rays of all scans in one go, they all get the same color.
+    if scans:
+        rays = np.concatenate([scan.rays for scan in scans])
         #rays      = (rays - grid.origin_xy) @ grid.norm_trans_xy.T
         apply_transform_inplace(rays, grid.norm_trans_xy, grid.origin_xy)
         rasterize_segs(rays, grid, color=np.uint8(OccupancyGrid.FREE), conservative=conservative)

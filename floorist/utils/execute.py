@@ -1,4 +1,5 @@
 import os
+from contextlib import nullcontext
 import warnings
 from concurrent.futures import (ProcessPoolExecutor, ThreadPoolExecutor,
                                 as_completed)
@@ -25,7 +26,8 @@ def execute_seq(jobs, *, print_progress=True):
     return [f(*a) for f, *a in jobs]
 
 
-def execute_many(jobs, *, max_workers=None, pool_type='thread', print_progress=True):
+def execute_many(jobs, *, max_workers=None, pool_type='thread', print_progress=True, executor=None):
+    "Run jobs in a new pool of *pool_type*, or in *executor* if given (not shut down after)"
 
     if multi_disabled():
         return execute_seq(jobs, print_progress=print_progress)
@@ -37,7 +39,7 @@ def execute_many(jobs, *, max_workers=None, pool_type='thread', print_progress=T
     pool_cls = {'process': ProcessPoolExecutor,
                 'thread': ThreadPoolExecutor}[pool_type]
 
-    with pool_cls(max_workers=max_workers) as executor:
+    with (pool_cls(max_workers=max_workers) if executor is None else nullcontext(executor)) as executor:
 
         futs = {executor.submit(f, *args): i for (i, (f, *args)) in enumerate(jobs)}
         completed = as_completed(futs)

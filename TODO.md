@@ -15,8 +15,8 @@ code that the Floorist model, its data generation and its evaluation import.
   `marching_square.march` (fixed).
 - Training: use a current torch. torch 2.1 on MPS ran at ~30 s/step; torch 2.16
   on MPS runs at ~1.4 s/step (batch 6, paper config).
-- `lisa` uses unseeded `random`, so regenerated paths differ from the
-  original run. Add a seed.
+- `lisa --seed` (default 0 in `make_dataset.sh`) makes generation reproducible;
+  paths still differ from the original 2023 run, which was unseeded.
 - Ship the train and test split as explicit lists, split by building
   (`test_dirpaths.txt` holds plans from A0043001, A0043002 and A0043004).
   `exp_*/experiment` currently trains on every plan directory.

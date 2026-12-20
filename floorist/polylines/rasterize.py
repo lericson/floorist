@@ -189,6 +189,11 @@ def _draw_segs(rr, segs, conservative):
     for (x0, y0), (x1, y1) in segs:
         c0, r0 = (w*x0 + w/2), (h - (h*y0 + h/2))
         c1, r1 = (w*x1 + w/2), (h - (h*y1 + h/2))
+        # Skip lines entirely outside the image, they draw nothing. The line
+        # stays within the bounding box of its end points, +1 for rounding.
+        if (max(r0, r1) < -1 or h + 1 < min(r0, r1) or
+            max(c0, c1) < -1 or w + 1 < min(c0, c1)):
+            continue
         #print(f'_draw_line({image.shape, image.dtype = }, {(r0, c0, r1, c1, color) = })')
         _draw_line(rr, r0, c0, r1, c1)
 

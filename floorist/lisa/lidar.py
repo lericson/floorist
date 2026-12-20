@@ -1,11 +1,31 @@
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 from ..polylines import njit, min_x_int
 
 
+@njit('float64[:, :, ::1](float64, float64, float64[:, :, ::1], float64)')
+def _lines_near(px, py, lines, r):
+    "Lines that come within distance r of (px, py), in the same order"
+    keep = np.zeros(lines.shape[0], dtype=np.bool_)
+    for i in range(lines.shape[0]):
+        (x0, y0), (x1, y1) = lines[i]
+        vx, vy = x1 - x0, y1 - y0
+        vv = vx*vx + vy*vy
+        t = ((px - x0)*vx + (py - y0)*vy)/vv if 0.0 < vv else 0.0
+        t = min(max(t, 0.0), 1.0)
+        dx, dy = x0 + t*vx - px, y0 + t*vy - py
+        keep[i] = dx*dx + dy*dy <= r*r
+    return lines[keep]
+
+
 @njit('float64[::1](float64, float64, float64[:, ::1], float64[:, :, ::1], float64)')
 def _lidar_rays(px, py, rays, lines, r_max):
+
+    # Lines further away than r_max cannot be hit. The margin is generous so
+    # that rounding can never drop a line that would be hit.
+    lines = _lines_near(px, py, lines, 1.01*r_max + 1e-3)
 
     dists = np.empty((rays.shape[0],))
 
@@ -126,6 +146,11 @@ class LIDARScan:
 
     def __post_init__(self):
         self.hits = self.lidar.is_hit(self.ranges)
+
+    @cached_property
+    def rays(self):
+        "Ray segments from position to each point, shape (N, 2, 2)"
+        return np.stack(np.broadcast_arrays(self.position, self.points), axis=1)
 
 
 def lidar_scan(lidar, wall_segments, x, y):

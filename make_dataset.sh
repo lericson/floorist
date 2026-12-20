@@ -1,7 +1,7 @@
 #!/bin/bash
 # Generate a Floorist training dataset from the KTH floor plan XML files.
 #
-# Usage: ./make_dataset.sh CONFIG KTH_DIR OUT_DIR [--device=DEV]
+# Usage: [SEED=0] ./make_dataset.sh CONFIG KTH_DIR OUT_DIR [--device=DEV]
 #
 # For example:
 #   ./make_dataset.sh exp_1a_121/config.py ds/kth_floorplans ds/dataset_15x15_121x121
@@ -39,7 +39,7 @@ echo "found ${#xmls[@]} floor plans in $kth_dir"
 log_dir="$out_dir.logs"
 mkdir -p "$log_dir"
 
-(cd "$log_dir" && "$python" -m floorist.lisa -o lidar_samples "${xmls[@]}")
+(cd "$log_dir" && "$python" -m floorist.lisa --seed="${SEED:-0}" -o lidar_samples "${xmls[@]}")
 
 sample_dirs=()
 for xml in "${xmls[@]}"; do
