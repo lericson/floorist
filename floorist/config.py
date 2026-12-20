@@ -185,6 +185,10 @@ class SamplerConfig:
     # data), 'sample' draws uniformly among all shortest paths.
     path_choice: str = 'first'
 
+    # Keep at most this many of a plan's paths (after the seeded shuffle);
+    # 0 keeps all. Big plans have thousands.
+    max_num_paths: int = 0
+
     def __post_init__(self):
         if not math.isclose(self.path_len_max, self.interpolate_dist*self.interpolate_max_points):
             raise ConfigError('path_len_max must equal interpolate_dist*interpolate_max_points')

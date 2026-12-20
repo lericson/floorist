@@ -262,6 +262,8 @@ def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
 
     paths = sample_paths(floorplan, cfg.sampler)
     random.shuffle(paths)
+    if cfg.sampler.max_num_paths:
+        paths = paths[:cfg.sampler.max_num_paths]
 
     env = Environment(floorplan, lidar, cfg.sampler)
 
