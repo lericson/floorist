@@ -2,6 +2,7 @@
 
 This branch was extracted from the `traj` research branch. It contains only the
 code that the Floorist model, its data generation and its evaluation import.
+Research findings and the experiment plan are in `RESEARCH.md`.
 
 ## Replication status
 
@@ -63,7 +64,8 @@ Table II, test set, loss in bits per token and maximum-likelihood token accuracy
 
 Reproduced (`floorist.g2.evaluate`, pretrained `base_model`, regenerated test set from
 `test_dirpaths.txt`, every 10th sample, stopped at 87 %): **1.17 bits, 81.4 %**
-vs. published 1.13 bits, 81.7 %. The regenerated input segments are cleaner than
+vs. published 1.13 bits, 81.7 %. On 600 samples of the held-out plan
+A0043004/0510035341 (Arrow pipeline): 1.16 bits. The regenerated input segments are cleaner than
 `andy`'s (~80 vs ~102 per sample) and the trajectories differ (unseeded 2023
 run), so the model sees a slightly shifted input distribution.
 
@@ -80,8 +82,8 @@ train/test split by building.
 
 - [ ] Pick a license. `pyproject.toml` currently says "Ask me and I'll tell you".
       MIT or Apache-2.0 for the code, and say separately what applies to weights.
-- [ ] Fix `pyproject.toml`: the homepage URL, the authors, `packages = ["floorist"]`
-      (this misses the subpackages, so use `find`), and add `numba` and `matplotlib`.
+- [ ] Fix `pyproject.toml`: the homepage URL and the authors. (Subpackages and
+      `matplotlib` are done; `numba` is pinned below 0.60.)
 - [ ] Find out whether the KTH floor plan dataset may be redistributed. If not,
       document how to get it and run `make_dataset.sh`.
 - [ ] Remove hard-coded paths: `/ds/kth_floorplans/...` in `exp_*/experiment`,
@@ -158,17 +160,17 @@ Correctness / robustness:
 - [ ] The cache stores the *normed input* and recomputes K/V projections over the
       whole prefix each step. That is a hidden-state cache, not a KV cache, so
       generation is still O(n²) per step.
-- [ ] `logits()` reimplements `log_softmax`. Use `torch.log_softmax`.
+- [x] `logits()` reimplemented `log_softmax`; now uses `torch.log_softmax`.
 - [ ] `PixelDownsamplerEncoder` calls `images.squeeze()`, which breaks at batch size 1.
 - [ ] `ImageEmbedding` and `MLPMixerEncoder(coord_embed=...)` contain `0/0` and
       dead paths. Remove unused encoders, or test them.
 
 Modelling:
 
-- [ ] **Vertex vocabulary is a flat Q² = 14 641-token embedding.** Neighbouring
-      vertices have no shared structure, and the embedding/projection tables
-      take about 22 M of the 77 M parameters. Consider factorised x/y tokens
-      (2×121), or Fourier/coordinate embeddings with a factorised output head.
+- [ ] **Vertex vocabulary is a flat Q² = 14 641-token embedding.** The tables
+      take about 22 M of the 77 M parameters. `model.vertex_embedding` now offers
+      `structured` and `fourier` alternatives; see `RESEARCH.md` for the analysis
+      and the planned A/B.
 - [ ] Context segments get a learned `seg_num_embed`, so the context is
       order-dependent even though segments are a set. Consider dropping it for
       the context embedding.
@@ -180,11 +182,13 @@ Modelling:
       commented out). That is fine, but document it.
 - [ ] `max_num_segments_embed = 500` is a hard cap with learned per-index
       embeddings. Sequences beyond it raise an error.
-- [ ] Per-sample Python loops (`torch.stack([emb(seq) for seq in seqs])`) in
-      embedding and loss. Batch these with padding. They are probably the
-      training-throughput bottleneck.
+- [x] Per-sample Python loops in embedding and loss are batched
+      (bit-identical). They were not the bottleneck: only 1.5 % faster on MPS.
 - [ ] The `matching` option ('optimal'/'diagonal', costmap + scipy LSAP) is dead
       code. `loss()` always calls `_loss_seqs`, never `_item_loss`. Remove it
       along with `make_costmap`.
-- [ ] Training in float32 only. Try bf16 autocast plus SDPA/flash attention
-      (also noted in `floorist.md`: "just use flash attention").
+- [ ] Training in float32 only. On an M1, bf16 autocast is 25 % slower and fp16
+      7 % faster; on CUDA, try bf16 autocast plus SDPA/flash attention (also
+      noted in `floorist.md`: "just use flash attention").
+- [x] Decoder feed-forward reused `norm2`; fixed in the `flooral` model type
+      (`floorist` unchanged, `python -m floorist.g2.to_flooral` converts weights).
