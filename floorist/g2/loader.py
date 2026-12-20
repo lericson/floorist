@@ -234,6 +234,14 @@ def batch_iters_from_config(cfg: Config, *, cycle=True, shuffle=True) -> tuple[I
     return train_batches, validate_batches, len(exrefs_validate) // batch_size
 
 
+def _mask_windows(example: Example[torch.Tensor]) -> Example[torch.Tensor]:
+    "Clear the window bit of the input gridmap. Not in place, it may share memory with the dataset."
+    from ..lisa.occupancy_grid import OccupancyGrid
+    if example.context.image is not None:
+        example.context.image = example.context.image & ~OccupancyGrid.WINDOW_BIT
+    return example
+
+
 def _load_example(exref: ExampleRef, *, device, dtype) -> Example[torch.Tensor]:
     item = stackarrs.entry_item(*exref)
     for arr in item.values():
@@ -256,8 +264,10 @@ def exrefs_to_batches_iter(exrefs: Iterator[ExampleRef],
     examples = iter(_load_example(exref, device=device, dtype=dtype) for exref in exrefs)
     if use_prefetch:
         examples = prefetch(examples)
+    if mask_windows:
+        examples = iter(_mask_windows(example) for example in examples)
     if use_jitter:
-        examples = iter(jitter(example, dtype=dtype, mask_windows=mask_windows) for example in examples)
+        examples = iter(jitter(example, dtype=dtype) for example in examples)
     return (Batch.from_examples(chunk) for chunk in chunked(examples, batch_size))
 
 

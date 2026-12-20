@@ -81,7 +81,7 @@ def sample_rotation_matrix(**kw):
     return R_perm @ R_sign
 
 
-def jitter(example: Example[torch.Tensor], *, dtype, mask_windows=False) -> Example[torch.Tensor]:
+def jitter(example: Example[torch.Tensor], *, dtype) -> Example[torch.Tensor]:
 
     ctx = example.context.copy()
     tgt = example.target.copy()
@@ -101,10 +101,5 @@ def jitter(example: Example[torch.Tensor], *, dtype, mask_windows=False) -> Exam
 
     ctx.segments = rotate_vertices(rotmat, ctx.segments) if ctx.segments is not None else None
     tgt.segments = rotate_vertices(rotmat, tgt.segments) if tgt.segments is not None else None
-
-    if mask_windows:
-        from ..lisa.occupancy_grid import OccupancyGrid
-        example.context.image &= ~OccupancyGrid.WINDOW_BIT
-        example.target.image  &= ~OccupancyGrid.WINDOW_BIT
 
     return Example(context=ctx, target=tgt, sample=smp)
