@@ -94,27 +94,78 @@ base model, 1.16 bits/token overall:
 - Relative offset tokens for the second endpoint were rejected: downstream
   tokens should see both endpoints as absolute vertices.
 
+## Results: vertex embedding A/B (2026-12-20/21, overnight on the M1)
+
+Setup (`runs/ab/`, scripts `make_data.sh`, `sweep.sh`, `ab.sh`, `train.sh`; log
+in `runs/ab/STATUS.md`):
+
+- **Data:** 24 training plans, one per training building (seeded draw, list in
+  `runs/ab/train_plans.txt`), at most 300 paths per plan
+  (`--sampler.max_num_paths=300`): 224,672 samples. Validation on three
+  plans from the held-out test buildings A0043001, A0043002 and A0043004:
+  34,766 samples (100 batches of 3 per validation).
+- **Model:** `flooral` (norm fix, canonical endpoints) with
+  `vertex_embedding` = `table`, `structured` and `fourier`.
+- **Training:** `trainings.short`: batch 3 × 2 accumulation (effective 6),
+  4,000 optimizer steps, 200 warmup steps, cosine decay to 0.1×, AdamW.
+  One run per arm, from scratch.
+- **Learning rate sweep** (flooral, 300 optimizer steps, validation at step
+  200): 1e-4 → 13.16 bits, 3e-4 → 12.36, 1e-3 → 9.60, 3e-3 → 8.13. Still
+  improving at 3e-3; 2e-3 was used, since short sweeps favour higher rates
+  than are best for longer runs. The paper's 1e-4 is far too low for short
+  runs.
+
+Validation loss on held-out buildings (bits/token):
+
+| Optimizer step | `table` | `structured` | `fourier` |
+|---|---|---|---|
+| 500 | 7.04 | 5.41 | 4.84 |
+| 1,000 | 6.24 | 4.86 | 4.50 |
+| 2,000 | 5.51 | 4.28 | 4.00 |
+| 3,000 | 5.07 | 3.91 | 3.70 |
+| 3,750 (last validation) | **4.88** | **3.72** | **3.56** |
+| accuracy at the end | 30.9 % | 37.4 % | 40.9 % |
+
+- Both structured embeddings win clearly. `structured` reaches `table`'s
+  final loss after ~1,000 optimizer steps, `fourier` after ~500, i.e. 4× and
+  8× fewer steps. `fourier` stays ahead of `structured` throughout.
+- The gap shrinks with training (table − fourier: 2.2 bits at step 500, 1.3 at
+  the end), as expected if the plain table is learning the same structure
+  slowly. Whether it closes completely at convergence is open.
+- **Where the gain is** (`runs/analysis/orient_ab.py`, saved models from
+  optimizer step 3,000, 300 samples of the A0043004 plan), bits/token:
+
+  | Arm | Overall | First endpoint | Second endpoint | STOP |
+  |---|---|---|---|---|
+  | `table` | 5.24 | 7.67 | 2.84 | 2.14 |
+  | `structured` | 4.06 | 5.60 | 2.53 | 2.00 |
+  | `fourier` | 3.84 | 5.31 | 2.37 | 1.81 |
+
+  Most of the gain (−2.4 bits) is on first endpoints, where the loss is.
+- Caveats: one seed per arm; far from convergence (the pretrained Floorist
+  is at ~1.1 bits on test data after millions of steps); the learning rate
+  was picked on the `table` arm. The differences are large compared to step
+  to step validation noise (~0.05–0.1 bits).
+- Curves: `runs/ab/ab_curves.png`. Models (optimizer step 3,000, since
+  weights are saved every 1,000 optimizer steps and not at the end):
+  `runs/ab/<arm>/model.pt`.
+
 ## Plan
 
-1. **Canonical endpoint order** (data/annotation): nearer endpoint first, ties
-   by vertex index. Removes the 0.32 bits/segment orientation cost and makes
-   target sequences a function of the wall set. Needs regenerated (or
-   re-annotated) data, so do it before generating the A/B dataset.
-2. **A/B dataset:** ~20 training plans from training buildings, plus the test
-   buildings (A0043001, A0043002, A0043004) held out; ship the split as lists
-   of `.arrow` files. Seeded, canonical orientation.
-3. **Vertex embedding A/B** on `flooral`: `flooral` (plain table),
-   `flooral_vstruct` (row + column + radius + dicing phase + residual),
-   `flooral_vfourier` (learned map of Fourier features + residual). Same
-   steps on the M1 (~3,000 optimizer steps each); compare validation curves on
-   held-out buildings, overall and split by first/second endpoint.
-4. **2D rotary spatial encoding** (next arm): rotate queries and keys by each
+Done: canonical endpoint order (in `flooral`), the A/B dataset and the
+vertex embedding A/B (above).
+
+1. **Make `fourier` the default vertex embedding for new models**, and run
+   the remaining A/B arms against `flooral_vfourier` as the new baseline.
+2. **2D rotary spatial encoding** (next arm): rotate queries and keys by each
    token's (x, y) — vertex positions for segment tokens, patch centres for
    image tokens — in self- and cross-attention, so attention depends on spatial
    offsets. Aimed at the expensive part: placing the next wall relative to
    what has been seen and to the grid evidence. Does not address endpoint
    pairing.
-5. **Per-layer ablation** of the pretrained model, to confirm which layers carry
+3. **Save the final model** at the end of training (now only every
+   `save_steps`), so analyses use the last weights.
+4. **Per-layer ablation** of the pretrained model, to confirm which layers carry
    weight.
-6. **Full training** of whatever wins on a real GPU (Berzelius, or rented),
+5. **Full training** of whatever wins on a real GPU (Berzelius, or rented),
    after making the CUDA path fast (bf16 autocast, SDPA, `torch.compile`).
