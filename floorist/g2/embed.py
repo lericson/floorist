@@ -1,5 +1,6 @@
 from warnings import warn
 
+import numpy as np
 import torch
 from torch import nn
 from torch.nn import init
@@ -203,8 +204,75 @@ class VertexSequenceDecoder(nn.Module):
         return segments
 
 
+class StructuredVertexTable(nn.Module):
+    """Embeddings of the vertices of a grid, as the sum of learned embeddings
+    of the vertex's row, column, distance from the grid center (in quarter
+    cells) and position within the dicing grid, plus an optional per-vertex
+    residual that starts at zero. Each part is initialized with std/2, so the
+    sum of the four has std *std*."""
+
+    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, residual=True):
+        super().__init__()
+        h, w = map(int, vertex_grid_size)
+        i, j = torch.meshgrid(torch.arange(h), torch.arange(w), indexing='ij')
+        i, j = i.reshape(-1), j.reshape(-1)
+        radius = torch.round(4*torch.hypot(i - (h - 1)/2, j - (w - 1)/2)).long()
+        phase  = (i % dicing_factor)*dicing_factor + (j % dicing_factor)
+        parts_idx = torch.stack((i, j, radius, phase), dim=-1)
+        self.register_buffer('parts_idx', parts_idx, persistent=False)
+        sizes = (h, w, int(radius.max()) + 1, dicing_factor**2)
+        self.parts = nn.ParameterList([Parameter(torch.empty((n, embed_dim))) for n in sizes])
+        for part in self.parts:
+            init.normal_(part, std=std/2)
+        self.residual = Parameter(torch.zeros((h*w, embed_dim))) if residual else None
+        self.num_vertices = h*w
+
+    def forward(self, verts=None):
+        "Rows for vertex indices *verts*, or the whole table"
+        idx = self.parts_idx if verts is None else self.parts_idx[verts]
+        rows = sum(part[idx[..., k]] for k, part in enumerate(self.parts))
+        if self.residual is not None:
+            rows = rows + (self.residual if verts is None else self.residual[verts])
+        return rows
+
+
+class FourierVertexTable(nn.Module):
+    """Embeddings of the vertices of a grid, as a learned linear map of fixed
+    Fourier features plus an optional per-vertex residual that starts at zero.
+    The features are sines and cosines of the row, column and distance from the
+    grid center at *num_freqs* geometrically spaced periods, from the grid size
+    down to two cells, and of the position within the dicing grid."""
+
+    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32, residual=True):
+        super().__init__()
+        h, w = map(int, vertex_grid_size)
+        i, j = torch.meshgrid(torch.arange(h, dtype=torch.float64),
+                              torch.arange(w, dtype=torch.float64), indexing='ij')
+        i, j = i.reshape(-1), j.reshape(-1)
+        radius  = torch.hypot(i - (h - 1)/2, j - (w - 1)/2)
+        periods = torch.logspace(np.log10(max(h, w)), np.log10(2.0), num_freqs, dtype=torch.float64)
+        phases  = [2*torch.pi*coord[:, None]/periods for coord in (i, j, radius)]
+        phases += [2*torch.pi*(coord % dicing_factor)[:, None]/dicing_factor for coord in (i, j)]
+        phases  = torch.concat(phases, dim=-1)
+        features = torch.concat((torch.sin(phases), torch.cos(phases)), dim=-1)
+        self.register_buffer('features', features.float(), persistent=False)
+        self.linear = nn.Linear(features.shape[-1], embed_dim, bias=False)
+        # Features have mean square 1/2, so this gives rows of std *std*.
+        init.normal_(self.linear.weight, std=std*np.sqrt(2/features.shape[-1]))
+        self.residual = Parameter(torch.zeros((h*w, embed_dim))) if residual else None
+        self.num_vertices = h*w
+
+    def forward(self, verts=None):
+        "Rows for vertex indices *verts*, or the whole table"
+        feats = self.features if verts is None else self.features[verts]
+        rows = self.linear(feats)
+        if self.residual is not None:
+            rows = rows + (self.residual if verts is None else self.residual[verts])
+        return rows
+
+
 class SequenceEmbedding(nn.Module):
-    def __init__(self, vocab_size, max_num_segments, embed_dim):
+    def __init__(self, vocab_size, max_num_segments, embed_dim, *, vertex_table=None):
         super().__init__()
         self.vocab_size = vocab_size
         self.embed_dim = embed_dim
@@ -212,17 +280,33 @@ class SequenceEmbedding(nn.Module):
         self.max_num_tokens = 2 + max_num_segments*NUM_VERTICES_PER_SEGMENT
         def embed_param(*shape):
             return Parameter(torch.empty((*shape, embed_dim)))
-        self.token_embed_weight      = embed_param(self.vocab_size)
+        # Vertex tokens come from vertex_table if given, else from a table row each.
+        self.vertex_table = vertex_table
+        if vertex_table is None:
+            self.token_embed_weight  = embed_param(self.vocab_size)
+        else:
+            self.code_embed_weight   = embed_param(NUM_CODE_TOKENS)
         #self.position_embed          = embed_param(self.max_num_tokens)
         self.vert_coord_embed_weight = embed_param(NUM_VERTICES_PER_SEGMENT)
         self.seg_num_embed_weight    = embed_param(self.max_num_segments)
         self.reset_parameters()
 
     def reset_parameters(self):
-        weight_init_(self.token_embed_weight)
+        if self.vertex_table is None:
+            weight_init_(self.token_embed_weight)
+        else:
+            weight_init_(self.code_embed_weight)
         #weight_init_(self.position_embed)
         weight_init_(self.vert_coord_embed_weight)
         weight_init_(self.seg_num_embed_weight)
+
+    def token_embed(self, tokens):
+        if self.vertex_table is None:
+            return self.token_embed_weight[tokens]
+        is_code = tokens < NUM_CODE_TOKENS
+        code = self.code_embed_weight[tokens.clamp(max=NUM_CODE_TOKENS - 1)]
+        vert = self.vertex_table((tokens - NUM_CODE_TOKENS).clamp(min=0))
+        return torch.where(is_code[..., None], code, vert)
 
     def forward(self, tokens):
 
@@ -234,11 +318,11 @@ class SequenceEmbedding(nn.Module):
         if self.max_num_tokens < num_tokens:
             raise ValueError('max_num_tokens < num_tokens')
 
-        token_embed = self.token_embed_weight[tokens.detach()]
+        token_embed = self.token_embed(tokens.detach())
 
         seq_embed = torch.zeros((self.max_num_tokens, self.embed_dim),
-                                device=self.token_embed_weight.device,
-                                dtype=self.token_embed_weight.dtype)
+                                device=token_embed.device,
+                                dtype=token_embed.dtype)
         #seq_embed = self.position_embed.clone()
         seq_embed[:num_tokens] += token_embed
 
@@ -301,7 +385,7 @@ class SequenceEmbedding(nn.Module):
         assert torch.all(NUM_CODE_TOKENS <= tokens[is_vert])
 
         # Add in the same order as forward() so results are bit-identical.
-        seq_embed = self.token_embed_weight[tokens]
+        seq_embed = self.token_embed(tokens)
         seq_embed = torch.where(is_vert[..., None], seq_embed + self.vert_coord_embed_weight[vert_idx], seq_embed)
         seq_embed = torch.where(is_vert[..., None], seq_embed + self.seg_num_embed_weight[seg_idx], seq_embed)
         seq_embed = torch.where(valid[..., None], seq_embed, 0.0)
@@ -310,7 +394,7 @@ class SequenceEmbedding(nn.Module):
 
 
 class SegmentsEmbedding(nn.Module):
-    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim):
+    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, *, vertex_table=None):
 
         super().__init__()
 
@@ -323,7 +407,8 @@ class SegmentsEmbedding(nn.Module):
         self.num_vertex_tokens = self.decode.num_vertex_tokens
         self.vocab_size        = self.decode.vocab_size
 
-        self.embed             = SequenceEmbedding(self.vocab_size, max_num_segments, embed_dim)
+        self.embed             = SequenceEmbedding(self.vocab_size, max_num_segments, embed_dim,
+                                                   vertex_table=vertex_table)
         self.forward           = self.embed.forward
         self.forward_batch     = self.embed.forward_batch
         self.sequences         = self.sequence.sequences

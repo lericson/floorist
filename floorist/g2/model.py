@@ -13,7 +13,8 @@ from ..config import (DecoderConfig, FlooristConfig, MLPMixerConfig,
                       PixelDownsamplerConfig, ViTConfig)
 from ..types import Batch, Loss, Matching, Modality
 from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
-                    ImageEmbedding, SegmentsEmbedding)
+                    FourierVertexTable, ImageEmbedding, SegmentsEmbedding,
+                    StructuredVertexTable)
 
 
 def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
@@ -352,6 +353,7 @@ class AutoRegressiveModel(nn.Module):
                  context_segemb: SegmentsEmbedding,
                  target_segemb:  SegmentsEmbedding,
                  decoder:        TransformerDecoder,
+                 proj:           nn.Module | None = None,
                  batch_first:    bool = True,
                  sliced_tensors: bool = True,
                  matching:       Matching = 'direct',
@@ -370,7 +372,7 @@ class AutoRegressiveModel(nn.Module):
         self.max_num_segments  = target_segemb.max_num_segments
         self.vocab_size        = target_segemb.vocab_size
         self.decoder           = decoder
-        self.proj              = nn.Linear(self.embed_dim, self.vocab_size.item())
+        self.proj              = proj if proj is not None else nn.Linear(self.embed_dim, self.vocab_size.item())
         self.batch_first       = batch_first
         self.sliced_tensors    = sliced_tensors
         self.modalities        = modalities
@@ -603,6 +605,30 @@ class AutoRegressiveModel(nn.Module):
         return super().load_state_dict(state_dict, strict=strict)
 
 
+class VertexProjection(nn.Module):
+    "Like nn.Linear to token logits, but with vertex rows from a StructuredVertexTable"
+
+    def __init__(self, embed_dim, vertex_table):
+        super().__init__()
+        bound = 1/np.sqrt(embed_dim)  # As nn.Linear initializes
+        self.code_weight  = Parameter(torch.empty((NUM_CODE_TOKENS, embed_dim)).uniform_(-bound, bound))
+        self.vertex_table = vertex_table
+        self.bias         = Parameter(torch.empty((NUM_CODE_TOKENS + vertex_table.num_vertices,)).uniform_(-bound, bound))
+
+    def forward(self, x):
+        weight = torch.concat((self.code_weight, self.vertex_table()), dim=0)
+        return nn.functional.linear(x, weight, self.bias)
+
+
+def _vertex_table(cfg: FlooristConfig, *, std, residual):
+    cls = FourierVertexTable if cfg.vertex_embedding == 'fourier' else StructuredVertexTable
+    return cls(cfg.vertex_grid_size, cfg.dicing_factor, cfg.embed_dim, std=std, residual=residual)
+
+
+def _xavier_std(fan_in, fan_out):
+    return np.sqrt(2/(fan_in + fan_out))
+
+
 def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=None):
 
     assert cfg.vertex_grid_size is not None and cfg.embedding_scale is not None
@@ -610,10 +636,35 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
     vertex_grid_size = np.broadcast_to(cfg.vertex_grid_size, (2,))
     embedding_scale  = np.broadcast_to(cfg.embedding_scale,  (2,))
 
-    return SegmentsEmbedding(torch.tensor(embedding_scale, dtype=dtype, device=device),
-                             vertex_grid_size=vertex_grid_size,
-                             max_num_segments=cfg.max_num_segments_embed,
-                             embed_dim=cfg.embed_dim)
+    vocab_size = NUM_CODE_TOKENS + int(np.prod(vertex_grid_size))
+    std = _xavier_std(cfg.embed_dim, vocab_size)  # As the plain table's init
+    vertex_table = None
+    if cfg.vertex_embedding in ('structured', 'fourier'):
+        vertex_table = _vertex_table(cfg, std=std, residual=True)
+
+    segemb = SegmentsEmbedding(torch.tensor(embedding_scale, dtype=dtype, device=device),
+                               vertex_grid_size=vertex_grid_size,
+                               max_num_segments=cfg.max_num_segments_embed,
+                               embed_dim=cfg.embed_dim,
+                               vertex_table=vertex_table)
+
+    if cfg.vertex_embedding == 'structured_init':
+        with torch.no_grad():
+            segemb.embed.token_embed_weight[NUM_CODE_TOKENS:] = _vertex_table(cfg, std=std, residual=False)()
+
+    return segemb
+
+
+def proj_from_config(cfg: FlooristConfig) -> nn.Module:
+    vocab_size = NUM_CODE_TOKENS + int(np.prod(cfg.vertex_grid_size))
+    std = 1/np.sqrt(3*cfg.embed_dim)  # As nn.Linear's uniform init
+    if cfg.vertex_embedding in ('structured', 'fourier'):
+        return VertexProjection(cfg.embed_dim, _vertex_table(cfg, std=std, residual=True))
+    proj = nn.Linear(cfg.embed_dim, vocab_size)
+    if cfg.vertex_embedding == 'structured_init':
+        with torch.no_grad():
+            proj.weight[NUM_CODE_TOKENS:] = _vertex_table(cfg, std=std, residual=False)()
+    return proj
 
 
 def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype=None) -> nn.Module:
@@ -645,6 +696,7 @@ def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype
                                 context_segemb=context_segemb,
                                 target_segemb=target_segemb,
                                 decoder=transformer,
+                                proj=proj_from_config(cfg),
                                 sliced_tensors=cfg.sliced_tensors,
                                 modalities=set(cfg.modalities))
 

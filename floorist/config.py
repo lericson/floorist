@@ -297,6 +297,14 @@ class FlooristConfig(ModelConfig):
     # Clear the window bit of input gridmaps (the exp_3a ablation)
     mask_windows: bool = False
 
+    # How vertex tokens are embedded and projected to logits: 'table' (one
+    # learned row per vertex), 'structured_init' (such a table, initialized as
+    # a sum of shared row, column, radius and dicing phase embeddings),
+    # 'structured' (rows are that sum plus a per-vertex residual, all trained),
+    # or 'fourier' (a learned linear map of Fourier features of row, column,
+    # radius and dicing phase, plus a per-vertex residual).
+    vertex_embedding: str = 'table'
+
     image_encoder: ImageEncoderConfig
     decoder:       DecoderConfig
 
@@ -304,10 +312,13 @@ class FlooristConfig(ModelConfig):
     image_shape:      tuple[int, int, int] | None = None
     vertex_grid_size: tuple[int, int] | None = None
     embedding_scale:  tuple[float, float] | None = None
+    dicing_factor:    int | None = None
 
     def __post_init__(self):
         if 'target_segments' not in self.modalities:
             raise ConfigError('modalities must include target_segments')
+        if self.vertex_embedding not in ('table', 'structured_init', 'structured', 'fourier'):
+            raise ConfigError(f'unknown vertex_embedding {self.vertex_embedding!r}')
 
 
 @_registered('cnn')
@@ -352,7 +363,8 @@ class Config:
     def __post_init__(self):
         geometry = {'image_shape':      self.dataset.image_shape,
                     'vertex_grid_size': self.dataset.vertex_grid_size,
-                    'embedding_scale':  self.dataset.embedding_scale}
+                    'embedding_scale':  self.dataset.embedding_scale,
+                    'dicing_factor':    self.dataset.dicing_factor}
         changes = {}
         for name, value in geometry.items():
             if not hasattr(self.model, name):
