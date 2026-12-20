@@ -55,6 +55,12 @@ Table II, test set, loss in bits per token and maximum-likelihood token accuracy
 | No context segments (`exp_2b`) | 1.23 | 80.1 |
 | No image encoder (`exp_2a`) | 1.40 | 78.1 |
 
+Reproduced (`floorist.g2.evaluate`, pretrained `base_model`, regenerated test set from
+`test_dirpaths.txt`, every 10th sample, stopped at 87 %): **1.17 bits, 81.4 %**
+vs. published 1.13 bits, 81.7 %. The regenerated input segments are cleaner than
+`andy`'s (~80 vs ~102 per sample) and the trajectories differ (unseeded 2023
+run), so the model sees a slightly shifted input distribution.
+
 Table I, median absolute error of predicted information gain (cells), lidar r=4.5 m:
 naive 1195, U-Net 452, Floorist 15x15 236, Floorist 30x30 276. At r=9 m:
 15x15 1475, 30x30 796.

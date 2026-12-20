@@ -145,6 +145,15 @@ class VertexSequenceEncoder(nn.Module):
 
         return tokens
 
+    def sequences(self, segments_list):
+        "Same as [self(segs) for segs in segments_list], quantizing all at once"
+        counts = [len(segs) for segs in segments_list]
+        tokens = self(torch.cat(list(segments_list)))[1:-1]
+        start  = tokens.new_tensor([TOK_START])
+        stop   = tokens.new_tensor([TOK_STOP])
+        return [torch.cat((start, part, stop))
+                for part in tokens.split([NUM_VERTICES_PER_SEGMENT*n for n in counts])]
+
 
 class VertexSequenceDecoder(nn.Module):
     def __init__(self, scale, vertex_grid_size):
@@ -255,6 +264,50 @@ class SequenceEmbedding(nn.Module):
 
         return seq_embed
 
+    def forward_batch(self, seqs):
+        """Same as torch.stack([self(seq) for seq in seqs]), in one pass.
+        *seqs* is a list of 1-D token tensors, or a 2-D tensor."""
+
+        T = self.max_num_tokens
+
+        if isinstance(seqs, torch.Tensor):
+            tokens = seqs
+        else:
+            tokens = nn.utils.rnn.pad_sequence(list(seqs), batch_first=True,
+                                               padding_value=TOK_STOP)
+
+        # Length up to the first stop token.
+        is_stop = tokens == TOK_STOP
+        lens = torch.where(is_stop.any(dim=-1),
+                           is_stop.int().argmax(dim=-1),
+                           tokens.shape[-1])
+        if T < lens.max():
+            raise ValueError('max_num_tokens < num_tokens')
+
+        if tokens.shape[-1] < T:
+            tokens = nn.functional.pad(tokens, (0, T - tokens.shape[-1]), value=TOK_STOP)
+        tokens = tokens[..., :T].detach()
+
+        pos   = torch.arange(T, device=tokens.device)
+        valid = pos < lens[:, None]
+
+        # Position p >= 1 is vertex (p - 1) % 2 of segment (p - 1) // 2.
+        vert_idx = (pos - 1).clamp(min=0) % NUM_VERTICES_PER_SEGMENT
+        seg_idx  = (pos - 1).clamp(min=0) // NUM_VERTICES_PER_SEGMENT
+        is_vert  = valid & (1 <= pos) & (seg_idx < self.max_num_segments)
+        seg_idx  = seg_idx.clamp(max=self.max_num_segments - 1)
+
+        assert torch.all(tokens[:, 0] == TOK_START)
+        assert torch.all(NUM_CODE_TOKENS <= tokens[is_vert])
+
+        # Add in the same order as forward() so results are bit-identical.
+        seq_embed = self.token_embed_weight[tokens]
+        seq_embed = torch.where(is_vert[..., None], seq_embed + self.vert_coord_embed_weight[vert_idx], seq_embed)
+        seq_embed = torch.where(is_vert[..., None], seq_embed + self.seg_num_embed_weight[seg_idx], seq_embed)
+        seq_embed = torch.where(valid[..., None], seq_embed, 0.0)
+
+        return seq_embed
+
 
 class SegmentsEmbedding(nn.Module):
     def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim):
@@ -272,6 +325,8 @@ class SegmentsEmbedding(nn.Module):
 
         self.embed             = SequenceEmbedding(self.vocab_size, max_num_segments, embed_dim)
         self.forward           = self.embed.forward
+        self.forward_batch     = self.embed.forward_batch
+        self.sequences         = self.sequence.sequences
         self.embed_dim         = self.embed.embed_dim
         self.max_num_tokens    = self.embed.max_num_tokens
 

@@ -55,7 +55,7 @@ def sample(model, contexts, *, segment_sets=None, min_num_segments=1,
     contexts_emb = model.encode_contexts(contexts)
     del contexts
 
-    seqs = [model.target_segemb.sequence(segs) for segs in segment_sets]
+    seqs = model.target_segemb.sequences(segment_sets)
 
     # Cut off EOS token
     seqs = torch.stack([seq[:-1] for seq in seqs])

@@ -411,7 +411,7 @@ class AutoRegressiveModel(nn.Module):
 
         if contexts.sequence is None:
             # FIXME Cut EOS and SOS from context sequence?
-            contexts.sequence = [self.context_segemb.sequence(segs) for segs in contexts.segments]
+            contexts.sequence = self.context_segemb.sequences(contexts.segments)
 
         tokens = []
 
@@ -419,7 +419,7 @@ class AutoRegressiveModel(nn.Module):
             tokens.append(self.image_encoder(torch.stack(contexts.image)))
 
         if 'context_segments' in self.modalities:
-            tokens.append(torch.stack([self.context_segemb(seq) for seq in contexts.sequence]))
+            tokens.append(self.context_segemb.forward_batch(contexts.sequence))
 
         # Concatenate along sequence dimension.
         return torch.concat(tokens, dim=-2)
@@ -430,7 +430,7 @@ class AutoRegressiveModel(nn.Module):
             ctx_emb = self.encode_contexts(contexts)
 
         with stats.timed('sequence embedding'):
-            seqs_emb = torch.stack([self.target_segemb(seq) for seq in seqs])
+            seqs_emb = self.target_segemb.forward_batch(seqs)
 
         with stats.timed('attention masks'):
             *batch_shape, seq_len, _ = seqs_emb.shape
@@ -499,7 +499,7 @@ class AutoRegressiveModel(nn.Module):
     def _loss_seqs(self, batch: Batch, scale=np.log2(np.e)) -> Loss:
 
         if batch.targets.sequence is None:
-            batch.targets.sequence = [self.target_segemb.sequence(segs) for segs in batch.targets.segments]
+            batch.targets.sequence = self.target_segemb.sequences(batch.targets.segments)
 
         seqs    = batch.targets.sequence
         inputs_ = [seq[ : -1] for seq in seqs]
@@ -509,8 +509,10 @@ class AutoRegressiveModel(nn.Module):
         nlls = -self.logits(batch.contexts, inputs_)
 
         with stats.timed('loss computation'):
-            batch_inds = torch.concat([torch.as_tensor(b, device=nlls.device).expand(seq_lens[b]) for b in range(len(seqs))])
-            seq_inds   = torch.concat([torch.arange(n, device=nlls.device) for n in seq_lens])
+            lens       = torch.tensor(seq_lens, device=nlls.device)
+            starts     = torch.cumsum(lens, dim=0) - lens
+            batch_inds = torch.repeat_interleave(torch.arange(len(seqs), device=nlls.device), lens)
+            seq_inds   = torch.arange(int(lens.sum()), device=nlls.device) - torch.repeat_interleave(starts, lens)
             tok_inds   = torch.concat(targets)
             assert batch_inds.device == seq_inds.device == tok_inds.device
             nll = scale * torch.mean(nlls[batch_inds, seq_inds, tok_inds])
