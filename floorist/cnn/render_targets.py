@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import Iterable, cast
 
 import numpy as np
-import stackarrs
 import torch
 
 from .. import stats
+from ..dataset import Dataset, expand_paths, write_sidecar
 from ..polylines import rasterize_segs
 from ..types import ExampleItem
 
@@ -17,14 +17,14 @@ log = logging.getLogger(__package__)
 
 def normalized_segments(item: ExampleItem) -> np.ndarray:
     segments  = item['nearest_segments']
-    ogm_scale = item['gridmap_scale'][0]
+    ogm_scale = item['gridmap_scale']
     segments_norm = segments / ogm_scale
     return segments_norm
 
 
 @stats.measure_func
 def render_target_gridmap(item: ExampleItem) -> np.ndarray:
-    ogm_cells = np.atleast_3d(item['gridmap_cells'][0])
+    ogm_cells = np.atleast_3d(item['gridmap_cells'])
     assert ogm_cells.shape[-1] == 1
     segments_norm = normalized_segments(item)
     target_gridmap = rasterize_segs(segments_norm, ogm_cells.shape, dtype=np.uint8)
@@ -35,19 +35,27 @@ _ap = argparse.ArgumentParser()
 _ap.add_argument('--debug', '-d', default=False, action='store_true')
 _ap.add_argument('--overwrite', '-f', default=False, action='store_true')
 _ap.add_argument('--test-item-num', type=int, help='Test a specific item number')
-_ap.add_argument('dirs', nargs='+', type=Path, help='Stacked array directories to show')
+_ap.add_argument('dirs', nargs='+', metavar='PATH', help='Dataset files, directories or globs')
+
+fields = ('gridmap_cells', 'gridmap_scale')
+
+
+def load_item(ds: Dataset, i: int) -> ExampleItem:
+    "Row i with the nearest segments, which are recomputed from the floor plan"
+    return cast(ExampleItem, dict(ds.row(i, fields), nearest_segments=ds.nearest_segments(i)))
 
 
 def process_dir(dirpath: Path, *, overwrite: bool = False):
 
     log.info('processing %s', dirpath)
 
-    if not overwrite and stackarrs.has_field(dirpath, 'target_gridmap'):
+    ds = Dataset(dirpath)
+
+    if not overwrite and 'target_gridmap' in ds:
         log.warning('skipping, field already exists')
         return
 
-    index = stackarrs.load(dirpath)
-    num_items = index['num_items']
+    num_items = len(ds)
 
     item_nums: Iterable[int]
     item_nums = range(num_items)
@@ -62,14 +70,13 @@ def process_dir(dirpath: Path, *, overwrite: bool = False):
 
     item_nums = iter(item_nums)
 
-    arrays = [render_target_gridmap(cast(ExampleItem, item))[None]
-              for i, item in zip(item_nums, stackarrs.iter_items(index))]
+    arrays = [render_target_gridmap(load_item(ds, i)) for i in item_nums]
 
     if not arrays:
         log.warning('skipped: no items')
         return
 
-    stackarrs.save_field(index.dirpath, field='target_gridmap', arrays=arrays, overwrite=True)
+    write_sidecar(dirpath, 'target_gridmap', {'target_gridmap': arrays}, overwrite=True)
 
 
 def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
@@ -78,9 +85,7 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
     log.info('processing %s', dirpath)
     log.info('item_num %d', item_num)
 
-    index = stackarrs.load(dirpath)
-
-    item = cast(ExampleItem, stackarrs.nth_item(index, item_num))
+    item = load_item(Dataset(dirpath), item_num)
     im = render_target_gridmap(item)
 
     from matplotlib import pyplot as plt
@@ -92,7 +97,7 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
     if input('Choose [ab] ') != 'b':
         from ..lisa.occupancy_grid import OccupancyGrid
         occupied_target = (im == 0)
-        occupied_gridmap = 0 < (item['gridmap_cells'][0] & OccupancyGrid.OCCUPIED)
+        occupied_gridmap = 0 < (item['gridmap_cells'] & OccupancyGrid.OCCUPIED)
 
         im = np.stack((~occupied_target,
                        ~occupied_gridmap,
@@ -122,10 +127,12 @@ def main():
     args = _ap.parse_args()
     logging.root.setLevel(logging.DEBUG if args.debug else logging.INFO)
 
+    paths = expand_paths(args.dirs)
+
     if args.test_item_num is None:
-        jobs = [(process_dir, path) for path in args.dirs]
+        jobs = [(process_dir, path) for path in paths]
     else:
-        [path] = args.dirs  # --test-item-num only works with one path
+        [path] = paths  # --test-item-num only works with one path
         jobs = [(test_item_num, path, args.test_item_num)]
 
     #from ..utils import execute_many

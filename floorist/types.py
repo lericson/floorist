@@ -11,24 +11,25 @@ Matching: TypeAlias = Literal['optimal', 'diagonal', 'direct']
 Modality: TypeAlias = Literal['context_segments', 'context_gridmap',
                               'target_segments', 'target_gridmap']
 
-# Stacked array field that holds each modality
+# Dataset column that holds each modality
 MODALITY_FIELDS: dict[Modality, str] = {'target_segments':  'predict_segments',
                                         'target_gridmap':   'target_gridmap',
                                         'context_segments': 'input_segments',
                                         'context_gridmap':  'gridmap_cells'}
 
 
+# A row of a dataset (see floorist.dataset), plus nearest_segments if added
 class ExampleItem(TypedDict, total=False):
-    item_num:         np.ndarray
-    floorplan:        np.ndarray[Any, np.dtype[np.str_]]
-    gridmap_cells:    tuple[np.ndarray[Any, np.dtype[np.integer]]]
-    gridmap_origin:   tuple[np.ndarray[Any, np.dtype[np.floating]]]
-    gridmap_rotation: tuple[np.ndarray[Any, np.dtype[np.floating]]]
-    gridmap_scale:    tuple[np.ndarray[Any, np.dtype[np.floating]]]
+    item_num:         np.integer
+    gridmap_cells:    np.ndarray[Any, np.dtype[np.integer]]
+    gridmap_origin:   np.ndarray[Any, np.dtype[np.floating]]
+    gridmap_rotation: np.floating
+    gridmap_rotmat:   np.ndarray[Any, np.dtype[np.floating]]
+    gridmap_scale:    np.ndarray[Any, np.dtype[np.floating]]
     input_segments:   np.ndarray[Any, np.dtype[np.floating]]
     nearest_segments: np.ndarray[Any, np.dtype[np.floating]]
     predict_segments: np.ndarray[Any, np.dtype[np.floating]]
-    target_gridmap:   tuple[np.ndarray[Any, np.dtype[np.integer]]]
+    target_gridmap:   np.ndarray[Any, np.dtype[np.integer]]
     scan_points:      np.ndarray[Any, np.dtype[np.floating]]
     scan_position:    np.ndarray[Any, np.dtype[np.floating]]
 
@@ -109,7 +110,7 @@ class Example(Generic[ArrayTypeA]):
                       *,
                       image_key: str,
                       segments_key: str) -> Example.Modalities[ArrayTypeB]:
-            image = item[image_key][0]    if image_key in item else None
+            image = item[image_key]       if image_key in item else None
             segments = item[segments_key] if segments_key in item else None
             return cls(image=image, segments=segments)
 

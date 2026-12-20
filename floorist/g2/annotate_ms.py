@@ -231,9 +231,9 @@ def test_item_num(path, grids: Grids, item_num, device='cpu'):
 
 @torch.no_grad()
 def main(args=None):
-    import logcolor  # type: ignore[import-untyped]
     cfg, args = parse_args(args, parser=_ap)
-    logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
+    # floorist/__init__.py has set up logging.
+    logging.root.setLevel(logging.DEBUG if args.debug else logging.INFO)
 
     grids = Grids.from_dataset(cfg.dataset)
     paths = expand_paths(args.paths)

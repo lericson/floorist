@@ -8,17 +8,17 @@ from typing import Iterator
 
 import numpy as np
 import numpy_madvise
-import stackarrs
 import torch
 import torch.backends.cuda
 from tqdm import tqdm
 
 from .. import stats
 from ..config import Config, FlooristConfig, parse_args
+from ..dataset import Dataset, sidecar_dir, write_sidecar
 from ..types import MODALITY_FIELDS, Example
 from . import svg
-from .loader import (BoundsCheckError, check_within_range,
-                     expand_dataset_spec, exrefs_to_batches_iter)
+from .loader import (expand_dataset_spec, exrefs_to_batches_iter,
+                     segments_within_range)
 from .sample import sample
 
 log = logging.getLogger(__name__)
@@ -29,10 +29,11 @@ def main(args=None) -> None:
     np.set_printoptions(linewidth=200, precision=1)
     torch.set_printoptions(linewidth=200, precision=1)
 
-    parser = argparse.ArgumentParser(description='Sample predictions for each item of DIRs, '
-                                     'and store them as output_test_<model hash> in DIR.')
-    parser.add_argument('dirs', nargs='*', metavar='DIR',
-                        help='sample directories (default: dataset.paths)')
+    parser = argparse.ArgumentParser(description='Sample predictions for each item of PATHs, '
+                                     'and store them as column output_test_<model hash> in a '
+                                     'sidecar of each dataset file, with SVGs next to it.')
+    parser.add_argument('dirs', nargs='*', metavar='PATH',
+                        help='dataset files, directories or globs (default: dataset.paths)')
     parser.add_argument('--top-p', type=float, default=0.8, help='nucleus/top-p sampling probability')
     parser.add_argument('--print-timings', action='store_true', help='print timings')
     parser.add_argument('--suffix', default='', help='suffix for the output segments key')
@@ -81,33 +82,27 @@ def main(args=None) -> None:
 
         log.info(f'[{i+1}/{len(dataset_spec)}] loading data from {path}')
 
-        index = stackarrs.load(path, fields=fields)
+        ds = Dataset(path)
 
-        for arr in index['arrays'].values():
-            numpy_madvise.sequential(arr)
-
-        if (missing := fields - set(index['fields'])):
+        if (missing := fields - set(ds.names)):
             log.error('  missing fields: %r, skipped', missing)
             continue
 
-        log.info(f'  {index["num_items"]} items')
+        for field in fields:
+            for chunk in ds.column(field).chunks:
+                numpy_madvise.sequential(chunk.values)
 
-        filename = path / f'output_{model_name}' / 'item_{i:09d}.{ext}'
-        filename.parent.mkdir(exist_ok=True)
+        log.info(f'  {len(ds)} items')
 
-        try:
-            for segs_key in (input_segments_key, predict_segments_key):
-                if not check_within_range(index['arrays'][segs_key], embedding_scale_np/2.0):
-                    log.error('  some segments not within bounds')
-                    log.error(f'    {segs_key = }')
-                    log.error(f'    {embedding_scale_np = }')
-                    raise BoundsCheckError
-        except BoundsCheckError:
+        if not segments_within_range(ds, ['context_segments', 'target_segments'], embedding_scale_np):
             continue
 
-        items: list[dict[str, np.ndarray]] = []
+        filename = sidecar_dir(path) / f'output_{model_name}' / 'item_{i:09d}.{ext}'
+        filename.parent.mkdir(parents=True, exist_ok=True)
 
-        for i, pred in enumerate(_predict(index, model, cfg, top_p=ns.top_p)):
+        outputs: list[np.ndarray] = []
+
+        for i, pred in enumerate(_predict(ds, model, cfg, top_p=ns.top_p, fields=fields)):
 
             assert pred.context.segments is not None
             assert pred.target.segments is not None
@@ -122,28 +117,30 @@ def main(args=None) -> None:
                       filename=fspath(filename).format(i=i, ext='svg'))
 
             assert pred.sample.segments is not None
-            items.append({f'output_{model_name}': pred.sample.segments})
+            outputs.append(pred.sample.segments)
 
         if print_timings:
             stats.print_summary()
             stats.clear(local=False)
 
-        stackarrs.save(path, items, overwrite=True, save_index=False)
+        key = f'output_{model_name}'
+        log.info('  writing %s', write_sidecar(path, key, {key: outputs}, overwrite=True))
 
 
 @torch.no_grad()
-def _predict(index, model, cfg: Config, *, top_p) -> Iterator[Example[np.ndarray]]:
+def _predict(ds: Dataset, model, cfg: Config, *, top_p, fields) -> Iterator[Example[np.ndarray]]:
 
     assert isinstance(cfg.model, FlooristConfig)
     batch_size = cfg.training.batch_size
     max_num_segments_embed = cfg.model.max_num_segments_embed
 
-    num_items = index['num_items']
+    num_items = len(ds)
     num_batches = (num_items + batch_size - 1) // batch_size
 
-    exrefs = ((index, entry) for entry in stackarrs.iter_entries(index))
+    exrefs = ((ds, i) for i in range(num_items))
 
-    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size, device=cfg.device, dtype=cfg.dtype)
+    batches = exrefs_to_batches_iter(exrefs, batch_size=batch_size, device=cfg.device, dtype=cfg.dtype,
+                                     fields=fields)
 
     batches = iter(tqdm(batches, unit='item', total=num_batches, unit_scale=batch_size, smoothing=0.1))
 

@@ -9,13 +9,13 @@ from typing import (Iterable, Iterator, Literal, Mapping, TypeAlias, TypedDict,
 import logcolor  # type: ignore[import-untyped]
 import numpy as np
 import numpy_madvise
-import stackarrs
 import torch
 from scipy import ndimage  # type: ignore[import-untyped]
 from scipy.cluster.vq import kmeans2  # type: ignore[import-untyped]
 from sklearn.cluster import DBSCAN  # type: ignore[import-untyped]
 
 from ..config import Config, DatasetConfig, parse_args
+from ..dataset import Dataset, write_sidecar
 from ..lisa.lidar import LIDAR, lidar_scan
 from ..lisa.occupancy_grid import OccupancyGrid, render_gridmap
 from ..polylines import extend_segments, njit
@@ -151,10 +151,10 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
 
     assert np.all(item['gridmap_scale'] == embedding_scale), (item['gridmap_scale'], embedding_scale)
 
-    ogm_scale  = item['gridmap_scale'][0]
-    ogm_origin = item['gridmap_origin'][0]
+    ogm_scale  = item['gridmap_scale']
+    ogm_origin = item['gridmap_origin']
 
-    ogm = OccupancyGrid(item['gridmap_cells'][0].copy().squeeze(),
+    ogm = OccupancyGrid(item['gridmap_cells'].copy(),
                         origin_xy=ogm_origin,
                         scale_xy=ogm_scale)
 
@@ -177,7 +177,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
     frontiers = frontier_cells(ogm)
 
     if not np.any(frontiers):
-        log.warning('  item %d has no frontier cells', item['item_num'][0])
+        log.warning('  item %d has no frontier cells', item['item_num'])
         return empty_eval
 
     h, w = frontiers.shape
@@ -193,7 +193,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
     label_inds = np.arange(dbscan.labels_.max() + 1) + 1
 
     if not len(label_inds):
-        log.warning('  frontier dbscan found no clusters in item %d', item['item_num'][0])
+        log.warning('  frontier dbscan found no clusters in item %d', item['item_num'])
         return empty_eval
 
     log.debug('  found %d frontier clusters', len(label_inds))
@@ -237,7 +237,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
     label_num_pixels = label_num_pixels[keep]
 
     if not len(label_inds):
-        log.warning('  no frontier clusters remain in item %d', item['item_num'][0])
+        log.warning('  no frontier clusters remain in item %d', item['item_num'])
         return empty_eval
 
     # **Align the cluster centers to nearest pixel inside the cluster**
@@ -302,7 +302,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
 
         segments   = item['nearest_segments']
         ogm_origin = np.r_[0.0, 0.0]
-        ogm        = OccupancyGrid(item['gridmap_cells'][0],
+        ogm        = OccupancyGrid(item['gridmap_cells'],
                                    origin_xy=ogm_origin,
                                    scale_xy=ogm_scale)
 
@@ -367,14 +367,14 @@ _ap = argparse.ArgumentParser()
 _ap.add_argument('--debug', '-D', default=False, action='store_true')
 _ap.add_argument('--only-test-set', '-t', default=False, action='store_true')
 _ap.add_argument('--write-dirpaths', '-w', type=Path, metavar='FILE',
-                 help='Write computed dirpaths to FILE')
+                 help='Write computed dataset paths to FILE')
 _ap.add_argument('--progress', action='store_true', default=sys.stdout.isatty())
 _ap.add_argument('--force', '-f', action='store_true')
 _ap.add_argument('--input-key-prefix', '-p', dest='key_prefix', default='output_test_')
 _ap.add_argument('--input-key', '-k', dest='keys', required=True, default=[], action='append', type=str)
 _ap.add_argument('--output-key', '-o', dest='output_key')
 _ap.add_argument('--dataset-dirs', '-d', dest='dataset_spec', nargs='+', type=str,
-                 help='sample directories (default: dataset.paths)')
+                 help='dataset files, directories or globs (default: dataset.paths)')
 
 
 try:
@@ -415,8 +415,8 @@ def main():
                                           fraction=cfg.training.validation_split,
                                           batch_size=cfg.training.batch_size)
 
-        dirpaths_train = {index.dirpath for index, entry in exrefs_train}
-        dirpaths_test  = {index.dirpath for index, entry in exrefs_test}
+        dirpaths_train = {ds.path for ds, i in exrefs_train}
+        dirpaths_test  = {ds.path for ds, i in exrefs_test}
 
         if (mixed := dirpaths_test & dirpaths_train):
             log.warning('ignoring dirpaths with mixed test/train items: %s', mixed)
@@ -438,22 +438,6 @@ def main():
         for dirpath in dataset_spec:
             process_dir(dirpath, args, cfg)
 
-    #index = stackarrs.load('test_catnip')
-    #index = stackarrs.load('/ds/kth_floorplans/A0043018/0510040941_A-40.1-805/lidar_samples/')
-    #index = stackarrs.load('/ds/kth_floorplans/dataset_30x30_121x121/A0043022_50052754')
-    #index = stackarrs.load('/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043004/0510035345_A_40_1_104/lidar_samples2f/')
-    #index = stackarrs.load('/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043001/0510034691_Layout1/lidar_samples/')
-    #index = stackarrs.load('/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052754/lidar_samples2c_1m//')
-    #index = stackarrs.load('/ds/kth_floorplans/A0043022/50052750/lidar_samples/')
-
-    #import random
-    #from glob import glob
-    #from floorist.config import dataset_spec
-    #filepath = random.choice(dataset_spec[:-10])
-    #filepaths = random.choice(glob('/ds/kth_floorplans/*/*/samples_121_stu'))
-    #filepath = '/ds/kth_floorplans/A0043012/0510035737_A_40_1_105/samples_121_stu'
-    #filepath = '/ds/kth_floorplans/A0043001/0510034689_Layout1/samples_121_15_andy'
-
 
 def process_dir(dirpath: Path, args: argparse.Namespace, cfg: Config):
 
@@ -467,52 +451,51 @@ def process_dir(dirpath: Path, args: argparse.Namespace, cfg: Config):
 
     output_key = '_'.join(*keys) if output_key is None else output_key
 
-    have_output_fields = [field for field in {f'{output_key}_metrics', f'{output_key}_centers'}
-                          if stackarrs.has_field(dirpath, field)]
+    output_fields = {f'{output_key}_metrics', f'{output_key}_centers'}
 
-    if have_output_fields:
+    ds = Dataset(dirpath)
+
+    if (have_output_fields := sorted(output_fields & set(ds.names))):
         if not force:
             log.warning('  already have fields %s, skipped', have_output_fields)
             return
         else:
             log.warning('  already have fields %s, will be overwritten', have_output_fields)
 
-    base_fields = {'gridmap_cells', 'gridmap_origin', 'gridmap_scale',
-                   'input_segments', 'nearest_segments', 'predict_segments'}
+    base_fields = {'gridmap_cells', 'gridmap_origin', 'gridmap_rotmat', 'gridmap_scale',
+                   'input_segments', 'item_num', 'predict_segments'}
 
     segments_fields = {f'{key_prefix}{key}' for key in keys}
 
     fields = base_fields | segments_fields
 
-    index = stackarrs.load(dirpath, fields=fields)
-
-    if index['num_items'] == 0:
-        log.error('  empty index, skipped')
+    if len(ds) == 0:
+        log.error('  empty dataset, skipped')
         return
 
-    stackarrs.insert_field(index, 'item_num', np.arange(index['num_items']))
-
-    if (missing := fields - set(index['fields'])):
+    if (missing := fields - set(ds.names)):
         log.error('  missing fields: %r, skipped', missing)
         return
 
-    log.info(f'  {index["num_items"]} items')
+    log.info(f'  {len(ds)} items')
 
-    for arr in index['arrays'].values():
-        numpy_madvise.sequential(arr)
+    for field in fields:
+        for chunk in ds.column(field).chunks:
+            numpy_madvise.sequential(chunk.values)
 
+    # Ground truth walls are recomputed from the floor plan, not stored.
     items_iter: Iterator[ExampleItem]
-    items_iter = (cast(ExampleItem, item) for i, item in enumerate(stackarrs.iter_items(index)))
+    items_iter = (cast(ExampleItem, dict(ds.row(i, fields), nearest_segments=ds.nearest_segments(i)))
+                  for i in range(len(ds)))
 
     if progress:
-        items_iter = tqdm(items_iter, total=index['num_items'], leave=False)
+        items_iter = tqdm(items_iter, total=len(ds), leave=False)
 
     evals = [evaluate(item, args=args, dataset=cfg.dataset, lidar=lidar) for item in items_iter]
     output = {f'{output_key}_metrics': [ev['metrics'] for ev in evals],
               f'{output_key}_centers': [ev['centers'] for ev in evals]}
 
-    for field, arrays in output.items():
-        stackarrs.save_field(dirpath, field=field, arrays=arrays, overwrite=True)
+    log.info('  writing %s', write_sidecar(dirpath, output_key, output, overwrite=True))
 
 
 if __name__ == "__main__":
