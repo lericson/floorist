@@ -193,7 +193,7 @@ def main() -> None:
         raise ValueError(target_modality)
 
     if config.load:
-        model.load_state_dict(torch.load(config.model_filename), strict=False)
+        model.load_state_dict(torch.load(config.model_filename, map_location=device), strict=False)
 
     if config.dump_parameters:
         print_module_tree(model, max_depth=30)
