@@ -148,9 +148,11 @@ def main(args=None) -> None:
     lv     = ts.TS()
     av     = ts.TS()
 
-    if device.type == 'cuda' and training.timings_steps:
-        stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
-        stats.post_time_hooks.append(lambda: torch.cuda.synchronize())
+    # Timings are only meaningful if the device has finished its work.
+    if device.type in ('cuda', 'mps') and training.timings_steps:
+        sync = torch.cuda.synchronize if device.type == 'cuda' else torch.mps.synchronize
+        stats.pre_time_hooks.append(sync)
+        stats.post_time_hooks.append(sync)
 
     target_modality: Modality
     if isinstance(cfg.model, FlooristConfig):
