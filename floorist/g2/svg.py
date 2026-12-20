@@ -23,7 +23,7 @@ def polylines_to_svg_iter(polyline_sets: Iterable[np.ndarray],
     w, h = scale
 
     im = Image.fromarray(gridmap, mode='P')
-    im.putpalette((255*palette).astype(np.uint8))
+    im.putpalette((255*palette).astype(np.uint8).ravel().tolist())
     with BytesIO() as f:
         im.save(f, optimize=True, format='PNG')
         image_href = 'data:image/png;base64,' + str(b64encode(f.getvalue()), 'ascii')
