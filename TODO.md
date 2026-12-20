@@ -3,6 +3,29 @@
 This branch was extracted from the `traj` research branch. It contains only the
 code that the Floorist model, its data generation and its evaluation import.
 
+## Replication status
+
+- The pretrained `base_model` (July 2023) was trained at tag
+  `runs/exp_1a_121/20230629_130929` (`1b7332d`) on `dataset_15x15_121x121_andy`,
+  which is lost. `make_dataset.sh` regenerates the dataset from the KTH XMLs.
+- After the fixes in this branch, `annotate_ms` reproduces the output of the
+  `1b7332d` code exactly (checked on 128 items of `tiny_dataset`).
+- **But `andy` was not made by any committed version.** Its `predict_segments`
+  match `1b7332d` exactly. Its `input_segments` do not: there are ~2.8× fewer,
+  they are longer, and they contain diagonals, so they were made with
+  uncommitted marching-squares/merging code. Every committed `annotate_ms`
+  from June to November 2023 gives the same 32407 (with dilation) or 15259
+  (without) input segments on that subset, against 11445 in `andy`. Decide:
+  - retrain on the regenerated data and report those numbers, or
+  - reconstruct the merging step (diagonal-aware polyline simplification of the
+    marching squares output) so that the inputs match `tiny_dataset`.
+- `lisa` uses unseeded `random`, so regenerated paths differ from the
+  original run (3986 vs 3882 samples for A0043022/50052753). Add a seed.
+- **Possible test leakage.** `base_model` was trained on all 166 plan dirs,
+  including every plan in `test_dirpaths.txt`. The validation split is per
+  sample, not per plan. Check how the paper's evaluation set was chosen before
+  publishing numbers. For the release, hold out test plans in the training spec.
+
 ## Before publishing on GitHub
 
 - [ ] Pick a license. `pyproject.toml` currently says "Ask me and I'll tell you".
@@ -10,8 +33,7 @@ code that the Floorist model, its data generation and its evaluation import.
 - [ ] Fix `pyproject.toml`: the homepage URL, the authors, `packages = ["floorist"]`
       (this misses the subpackages, so use `find`), and add `numba` and `matplotlib`.
 - [ ] Find out whether the KTH floor plan dataset may be redistributed. If not,
-      document how to get it and how to run `python -m floorist.lisa` to
-      generate `dataset_15x15_121x121_andy`.
+      document how to get it and run `make_dataset.sh`.
 - [ ] Remove hard-coded paths: `/ds/kth_floorplans/...` in `exp_*/experiment`,
       `../../env/bin/python3`, `select_gpu.sh` (cluster specific).
 - [ ] `exp_*/run` makes git tags on every run. Keep it, but document it.
