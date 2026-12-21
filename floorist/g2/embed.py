@@ -217,24 +217,27 @@ class VertexSequenceDecoder(nn.Module):
 
 class StructuredVertexTable(nn.Module):
     """Embeddings of the vertices of a grid, as the sum of learned embeddings
-    of the vertex's row, column, distance from the grid center (in quarter
-    cells) and position within the dicing grid, plus an optional per-vertex
-    residual that starts at zero. Each part is initialized with std/2, so the
-    sum of the four has std *std*."""
+    of (a subset of) the vertex's row, column, distance from the grid center
+    (in quarter cells) and position within the dicing grid, plus an optional
+    per-vertex residual that starts at zero. Each of the n parts is
+    initialized with std/sqrt(n), so their sum has std *std*."""
 
-    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, residual=True):
+    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, residual=True,
+                 features=('row', 'col', 'radius', 'dice')):
         super().__init__()
         h, w = map(int, vertex_grid_size)
         i, j = torch.meshgrid(torch.arange(h), torch.arange(w), indexing='ij')
         i, j = i.reshape(-1), j.reshape(-1)
         radius = torch.round(4*torch.hypot(i - (h - 1)/2, j - (w - 1)/2)).long()
         phase  = (i % dicing_factor)*dicing_factor + (j % dicing_factor)
-        parts_idx = torch.stack((i, j, radius, phase), dim=-1)
+        parts = {'row': (i, h), 'col': (j, w), 'radius': (radius, int(radius.max()) + 1),
+                 'dice': (phase, dicing_factor**2)}
+        parts = [parts[name] for name in features]
+        parts_idx = torch.stack([idx for idx, _ in parts], dim=-1)
         self.register_buffer('parts_idx', parts_idx, persistent=False)
-        sizes = (h, w, int(radius.max()) + 1, dicing_factor**2)
-        self.parts = nn.ParameterList([Parameter(torch.empty((n, embed_dim))) for n in sizes])
+        self.parts = nn.ParameterList([Parameter(torch.empty((n, embed_dim))) for _, n in parts])
         for part in self.parts:
-            init.normal_(part, std=std/2)
+            init.normal_(part, std=std/np.sqrt(len(parts)))
         self.residual = Parameter(torch.zeros((h*w, embed_dim))) if residual else None
         self.num_vertices = h*w
 
@@ -254,7 +257,8 @@ class FourierVertexTable(nn.Module):
     grid center at *num_freqs* geometrically spaced periods, from the grid size
     down to two cells, and of the position within the dicing grid."""
 
-    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32, residual=True):
+    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32, residual=True,
+                 features=('row', 'col', 'radius', 'dice')):
         super().__init__()
         h, w = map(int, vertex_grid_size)
         i, j = torch.meshgrid(torch.arange(h, dtype=torch.float64),
@@ -262,8 +266,10 @@ class FourierVertexTable(nn.Module):
         i, j = i.reshape(-1), j.reshape(-1)
         radius  = torch.hypot(i - (h - 1)/2, j - (w - 1)/2)
         periods = torch.logspace(np.log10(max(h, w)), np.log10(2.0), num_freqs, dtype=torch.float64)
-        phases  = [2*torch.pi*coord[:, None]/periods for coord in (i, j, radius)]
-        phases += [2*torch.pi*(coord % dicing_factor)[:, None]/dicing_factor for coord in (i, j)]
+        coords  = {'row': i, 'col': j, 'radius': radius}
+        phases  = [2*torch.pi*coords[name][:, None]/periods for name in features if name in coords]
+        if 'dice' in features:
+            phases += [2*torch.pi*(coord % dicing_factor)[:, None]/dicing_factor for coord in (i, j)]
         phases  = torch.concat(phases, dim=-1)
         features = torch.concat((torch.sin(phases), torch.cos(phases)), dim=-1)
         self.register_buffer('features', features.float(), persistent=False)

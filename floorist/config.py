@@ -282,6 +282,20 @@ class DecoderConfig:
     dim_feedforward: int
     dropout:         float
 
+    # 'rztx': Floorist's ReZero layer. 'prenorm': a standard pre-norm layer
+    # with a zero-initialized gate per sublayer (floorist/g2/decoder.py).
+    layer:           str  = 'rztx'
+
+    # 2D rotary position embeddings in the decoder's attention, from the
+    # tokens' positions in the grid (prenorm only).
+    rope2d:          bool = False
+
+    def __post_init__(self):
+        if self.layer not in ('rztx', 'prenorm'):
+            raise ConfigError(f'unknown decoder layer {self.layer!r}')
+        if self.rope2d and self.layer != 'prenorm':
+            raise ConfigError('rope2d needs decoder.layer = "prenorm"')
+
 
 @_registry
 @section
@@ -318,6 +332,11 @@ class FlooristConfig(ModelConfig):
     # radius and dicing phase, plus a per-vertex residual).
     vertex_embedding: str = 'table'
 
+    # For 'structured' and 'fourier': which parts make up a vertex row
+    # (row, col, radius, dice), and whether a per-vertex residual is added.
+    vertex_features: list[str] = field(default_factory=lambda: ['row', 'col', 'radius', 'dice'])
+    vertex_residual: bool = True
+
     # Put each segment's endpoint nearer the robot first (ties by vertex
     # index). The data's endpoint order is arbitrary, and Floorist spends
     # ~14 % of its loss on it.
@@ -337,6 +356,8 @@ class FlooristConfig(ModelConfig):
             raise ConfigError('modalities must include target_segments')
         if self.vertex_embedding not in ('table', 'structured', 'fourier'):
             raise ConfigError(f'unknown vertex_embedding {self.vertex_embedding!r}')
+        if (unknown := set(self.vertex_features) - {'row', 'col', 'radius', 'dice'}) or not self.vertex_features:
+            raise ConfigError(f'vertex_features must be a non-empty subset of row, col, radius, dice, not {self.vertex_features}')
 
 
 @_registered('flooral')

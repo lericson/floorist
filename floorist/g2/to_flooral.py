@@ -3,7 +3,8 @@
 Floorist's decoder normalizes the feed-forward input with norm2, the same
 layer norm as the cross-attention, and never uses norm3. Flooral uses norm3
 there, so copying norm2 into norm3 gives a Flooral model with identical
-outputs, which can then learn separate norms.
+outputs, which can then learn separate norms. Use the result with
+--model=flooral_rztx (Floorist's decoder layer and vertex table).
 """
 
 import argparse

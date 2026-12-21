@@ -305,6 +305,13 @@ def main(args=None) -> None:
                     kws[k] = 'error'
             step_iter.set_postfix(kws)
 
+    # Save the final weights too, not only every save_steps.
+    if save_steps:
+        torch.save(model.state_dict(), training.model_filename)
+        torch.save({'optimizer': optimizer.state_dict(),
+                    'scheduler': scheduler.state_dict(), 'step': step},
+                   training.checkpoint_filename)
+
 
 if __name__ == "__main__":
     main()

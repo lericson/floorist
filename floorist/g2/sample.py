@@ -53,6 +53,8 @@ def sample(model, contexts, *, segment_sets=None, min_num_segments=1,
         max_num_segments = model.max_num_segments
 
     contexts_emb = model.encode_contexts(contexts)
+    if hasattr(model.decoder, 'reset_cache'):
+        model.decoder.reset_cache()
     del contexts
 
     seqs = model.target_segemb.sequences(segment_sets)
