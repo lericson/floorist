@@ -118,6 +118,14 @@ vertex_residual = false
 base = "flooral"
 vertex_features = ["row", "col", "dice"]
 
+# Control for A/B 2: Floorist's decoder layer with Fourier embeddings, to
+# separate the decoder change from gradient clipping.
+[models.flooral_vfourier_rztx]
+base = "flooral"
+
+[models.flooral_vfourier_rztx.decoder]
+layer = "rztx"
+
 [models.floorist_nogrid]
 base = "floorist"
 modalities = ["context_segments", "target_segments"]
