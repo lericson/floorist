@@ -246,6 +246,8 @@ def main(args=None) -> None:
 
         if divisible(step + 1, accumulate_steps):
             with stats.timed('optimizer step'):
+                if training.grad_clip:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), training.grad_clip)
                 optimizer.step()
                 optimizer.zero_grad()
                 scheduler.step()

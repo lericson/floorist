@@ -216,6 +216,10 @@ class TrainingConfig:
     warmup_steps:         int   = 0
     min_lr_ratio:         float = 0.1
 
+    # Clip the global gradient norm to this before each optimizer step; 0 is
+    # off. Pre-norm decoders diverge at high learning rates without it.
+    grad_clip:            float = 0.0
+
     ema_alpha: float
 
     start_step:       int  = 0
