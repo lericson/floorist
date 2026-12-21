@@ -150,22 +150,66 @@ Validation loss on held-out buildings (bits/token):
   weights are saved every 1,000 optimizer steps and not at the end):
   `runs/ab/<arm>/model.pt`.
 
+## Results: decoder, RoPE and vertex feature A/B (2026-12-21, on the M1)
+
+Same data and recipe as the first A/B (24 training buildings, held-out
+validation, `trainings.short`, 4,000 optimizer steps), plus gradient clipping
+at 1.0. Runs in `runs/ab2/`, log in `runs/ab2/STATUS.md`, curves in
+`runs/ab2/ab2_curves.png`. All arms are `flooral` (canonical endpoints,
+Fourier vertex embeddings) unless noted.
+
+Validation loss on held-out buildings (bits/token) by optimizer step:
+
+| Run | 500 | 1,000 | 2,000 | 3,000 | 3,750 | accuracy |
+|---|---|---|---|---|---|---|
+| A/B 1 table, rztx, lr 2e-3, no clip | 7.04 | 6.24 | 5.51 | 5.07 | 4.88 | 30.9 % |
+| A/B 1 fourier, rztx, lr 2e-3, no clip | 4.84 | 4.50 | 4.00 | 3.70 | 3.56 | 40.9 % |
+| fourier, rztx, lr 2e-3 | 4.89 | 4.47 | 4.17 | 3.90 | 3.63 | 39.0 % |
+| fourier, prenorm, lr 2e-3 | 4.94 | 4.52 | 4.02 | 3.61 | 3.39 | 42.9 % |
+| prenorm, no vertex residual, lr 2e-3 | 4.97 | 4.57 | 4.06 | 3.66 | 3.49 | 42.9 % |
+| prenorm, no radius features, lr 2e-3 | 6.27 | 5.78 | 4.87 | 4.25 | 4.02 | 38.2 % |
+| **fourier, prenorm, lr 1e-3** | 4.77 | 4.22 | 3.54 | 3.08 | **2.94** | **51.7 %** |
+| fourier, prenorm + RoPE, lr 1e-3 | 4.53 | 4.00 | 3.52 | 3.19 | 3.04 | 51.5 % |
+
+Findings:
+
+- **The pre-norm decoder beats Floorist's RZTX layer**: 3.39 vs 3.63 bits with
+  everything else equal (both clipped). Without clipping it diverged at lr
+  2e-3 (`flooral_noclip_diverged`, training loss 4.7 → 10.4 around step 500);
+  with clipping it trains, and at **lr 1e-3 it reaches 2.94 bits**, the best
+  result so far, from 4.88 for the first A/B's plain baseline.
+- **The learning rate sweep from the first A/B does not carry over**: RZTX
+  liked 2e-3, the pre-norm decoder does much better at 1e-3 (2.94 vs 3.39).
+  `trainings.short` now uses 1e-3 and clipping at 1.0.
+- **2D RoPE did not help.** At lr 2e-3 it diverged even with clipping
+  (`flooral_rope_unstable_lr2e-3`). At 1e-3 it learns faster early (4.00 vs
+  4.22 at step 1,000) but finishes worse (3.04 vs 2.94). The vertex tokens
+  and Fourier embeddings already carry absolute position, so relative
+  rotations may mostly add a second, competing position code. Not worth
+  keeping in this form; if revisited, try it only in cross-attention, or with
+  QK-norm for stability.
+- **The radius features matter a lot**: removing them costs 0.63 bits at the
+  end (4.02 vs 3.39) and much more early. Distance from the robot is the main
+  structure in the vertex embeddings, consistent with the distance ordering.
+- **The per-vertex residual helps a little**: without it, 3.49 vs 3.39 bits,
+  with 22.5 M fewer parameters (54.7 M vs 77.2 M). A good trade if size
+  matters.
+- Clipping slightly hurt the RZTX decoder (3.63 vs 3.56, one run each, so
+  possibly noise).
+- Caveats as before: one seed per arm, far from convergence, M1-sized runs.
+
 ## Plan
 
-Done: canonical endpoint order (in `flooral`), the A/B dataset and the
-vertex embedding A/B (above).
+Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
+(flooral default), saving the final model, RoPE (tested, not adopted).
 
-1. **Make `fourier` the default vertex embedding for new models**, and run
-   the remaining A/B arms against `flooral_vfourier` as the new baseline.
-2. **2D rotary spatial encoding** (next arm): rotate queries and keys by each
-   token's (x, y) — vertex positions for segment tokens, patch centres for
-   image tokens — in self- and cross-attention, so attention depends on spatial
-   offsets. Aimed at the expensive part: placing the next wall relative to
-   what has been seen and to the grid evidence. Does not address endpoint
-   pairing.
-3. **Save the final model** at the end of training (now only every
-   `save_steps`), so analyses use the last weights.
-4. **Per-layer ablation** of the pretrained model, to confirm which layers carry
-   weight.
-5. **Full training** of whatever wins on a real GPU (Berzelius, or rented),
-   after making the CUDA path fast (bf16 autocast, SDPA, `torch.compile`).
+1. **New baseline**: `flooral` (prenorm, fourier) with `trainings.short` at lr
+   1e-3 and clipping. Check whether a slightly lower rate (5e-4) does better
+   still, since 1e-3 was the only rate tried for this decoder.
+2. **Per-layer ablation** of the pretrained Floorist, to confirm which layers
+   carry weight.
+3. **Longer run** of the new baseline on the M1 (e.g. 20,000 optimizer steps
+   overnight × a few nights, with `--training.resume`) to see where it
+   plateaus compared to the pretrained Floorist's 1.16 bits on test data.
+4. **Full training** on a real GPU (Berzelius, or rented), after making the
+   CUDA path fast (bf16 autocast, `torch.compile`).

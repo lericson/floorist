@@ -165,7 +165,8 @@ batch_size = 1
 # peak learning rate with warmup and cosine decay. Steps are half batches.
 [trainings.short]
 base = "small_gpu"
-learning_rate = 3e-4
+learning_rate = 1e-3
+grad_clip = 1.0
 lr_schedule = "cosine"
 warmup_steps = 200
 training_steps = 8000
