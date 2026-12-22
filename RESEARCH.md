@@ -24,8 +24,8 @@ scripts are in `runs/analysis/` (not versioned).
 ### What the model's parameters do
 
 - ReZero gates are all clearly non-zero, growing with depth (decoder up to
-  |0.51|, ViT up to |0.37|). Gate size alone does not prove usage; a per-layer
-  ablation (zero a layer, measure test loss) would.
+  |0.51|, ViT up to |0.37|). The per-layer ablation below confirms that every
+  layer is used.
 - The three vertex tables (input, context, output projection; 22.5 M of 77 M
   parameters) are used: 99.8 % of target and 96.6 % of context vertex tokens
   occur in data, rows moved far from init (norm ~1.4 vs ~0.26), and 270–300
@@ -69,6 +69,54 @@ base model, 1.16 bits/token overall:
   and (6, 0) make up 45 %). But the model already knows: only 0.16 % of
   second-endpoint mass falls outside the cell, so masking would save 0.002
   bits. Not worth it.
+
+### Per-layer ablation (2026-12-22)
+
+`runs/analysis/ablate.py`: pretrained base model, 300 samples of the held-out
+plan A0043004/0510035341, one residual branch replaced by zero at a time
+(output in `runs/analysis/ablate.txt` and `ablate_all.txt`). Baseline 1.158
+bits/token, 81.1 %. Increase in loss (bits/token):
+
+| Decoder layer (gate) | whole layer | self-attention | cross-attention | feed-forward |
+|---|---|---|---|---|
+| 0 (−0.08) | +0.48 | +0.16 | +0.01 | +0.06 |
+| 1 (−0.10) | +0.73 | +0.51 | +0.05 | +0.04 |
+| 2 (+0.13) | +0.65 | +0.88 | +0.06 | +0.05 |
+| 3 (−0.23) | +0.59 | +0.34 | +0.03 | +0.11 |
+| 4 (−0.24) | +0.78 | +0.28 | +0.05 | +0.23 |
+| 5 (−0.51) | **+6.24** | +2.34 | +0.22 | +1.04 |
+| all six | | | +0.95 | +5.67 |
+
+| ViT layer | attention | feed-forward |
+|---|---|---|
+| 0 | −0.00 | +0.21 |
+| 1 | +0.53 | +0.11 |
+| 2 | +0.02 | +0.25 |
+| all three, both | +1.03 | |
+
+- **Every decoder layer carries weight**: removing any one costs 0.5–0.8
+  bits, 40–70 % on top of the baseline's 1.16. There is no dead layer to prune.
+  The gates do not predict this: layer 0's gate is 0.08, yet removing it costs
+  0.48 bits.
+- **The last layer is critical** (+6.2 bits, accuracy 17 %). It is the only
+  one that feeds the output projection directly, and it has the largest gate.
+- **Self-attention is the main work in every layer.** Cross-attention costs
+  little in any single layer (0.01–0.06, 0.22 in the last), but all six
+  together cost 0.95 bits: the model reads the map and context segments
+  redundantly, in several layers. Feed-forward is similar: small per layer
+  except the last, catastrophic all at once (+5.7).
+- Effects are not additive: in layer 2, removing only self-attention (+0.88)
+  hurts more than removing the whole layer (+0.65). The RZTX layer normalises
+  the residual stream after each sublayer, so removing one sublayer shifts
+  what the later ones see.
+- **The image encoder is used**: zeroing all ViT blocks (leaving patch and
+  position embeddings) costs 1.03 bits. Its first attention block does
+  nothing (−0.003); the second carries most of the attention's value (+0.53).
+  For comparison, the paper's retrained "no image encoder" model (exp_2a) is
+  only 0.27 bits worse, so a model trained without the map compensates for
+  much of it.
+- Zero-ablation measures how much the model relies on a branch as trained,
+  not how much a smaller model would lose; both differ from retraining.
 
 ### Architecture
 
@@ -168,7 +216,8 @@ Validation loss on held-out buildings (bits/token) by optimizer step:
 | fourier, prenorm, lr 2e-3 | 4.94 | 4.52 | 4.02 | 3.61 | 3.39 | 42.9 % |
 | prenorm, no vertex residual, lr 2e-3 | 4.97 | 4.57 | 4.06 | 3.66 | 3.49 | 42.9 % |
 | prenorm, no radius features, lr 2e-3 | 6.27 | 5.78 | 4.87 | 4.25 | 4.02 | 38.2 % |
-| **fourier, prenorm, lr 1e-3** | 4.77 | 4.22 | 3.54 | 3.08 | **2.94** | **51.7 %** |
+| fourier, prenorm, lr 1e-3 | 4.77 | 4.22 | 3.54 | 3.08 | 2.94 | 51.7 % |
+| **fourier, prenorm, lr 5e-4** (2026-12-22) | 4.82 | 4.11 | 3.25 | 2.97 | **2.85** | **53.2 %** |
 | fourier, prenorm + RoPE, lr 1e-3 | 4.53 | 4.00 | 3.52 | 3.19 | 3.04 | 51.5 % |
 
 Findings:
@@ -198,18 +247,21 @@ Findings:
   possibly noise).
 - Caveats as before: one seed per arm, far from convergence, M1-sized runs.
 
+Follow-up (2026-12-22): **lr 5e-4 beats 1e-3**, 2.85 vs 2.94 bits (53.2 vs
+51.7 %). The two are even at step 500; from step 1,000 on, 5e-4 leads by
+0.1–0.3 bits, more than the validation noise. `trainings.short` now uses
+5e-4. Whether lower still (2.5e-4) is better is open; the trend from 2e-3 to
+5e-4 suggests the optimum is near, and longer runs tend to prefer lower peaks.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
-(flooral default), saving the final model, RoPE (tested, not adopted).
+(flooral default), saving the final model, RoPE (tested, not adopted),
+learning rate for the new baseline (5e-4: 2.85 bits), per-layer ablation of
+the pretrained Floorist (every layer used, see above).
 
-1. **New baseline**: `flooral` (prenorm, fourier) with `trainings.short` at lr
-   1e-3 and clipping. Check whether a slightly lower rate (5e-4) does better
-   still, since 1e-3 was the only rate tried for this decoder.
-2. **Per-layer ablation** of the pretrained Floorist, to confirm which layers
-   carry weight.
-3. **Longer run** of the new baseline on the M1 (e.g. 20,000 optimizer steps
+1. **Longer run** of the new baseline on the M1 (e.g. 20,000 optimizer steps
    overnight × a few nights, with `--training.resume`) to see where it
    plateaus compared to the pretrained Floorist's 1.16 bits on test data.
-4. **Full training** on a real GPU (Berzelius, or rented), after making the
+2. **Full training** on a real GPU (Berzelius, or rented), after making the
    CUDA path fast (bf16 autocast, `torch.compile`).
