@@ -145,6 +145,21 @@ What the mixin requires of the code:
 - [ ] Provide a `predict(gridmap, segments) -> segments` function that hides
       tokenisation and sampling.
 
+## Issues found along the way
+
+- [ ] Dataset Arrow metadata stores the absolute local path of the source XML
+      (`source`, e.g. `/Users/.../A0043004/....xml`). Store it relative to
+      the floor plan directory, or only `building/plan.xml`.
+- [ ] `loss.csv` and `--training.*_steps` count batches, not optimizer steps
+      or examples, so runs with gradient accumulation are not comparable by
+      step. Add an examples-seen column (`runs/ab2/plot.py` converts).
+- [ ] The dataset card says `license: other`: state the KTH floor plans'
+      license or terms of redistribution there.
+- [ ] Pins: `numpy<2.0` (numba < 0.60) and `pyarrow<23` (needs numpy 2).
+      Moving to numpy 2 needs a newer numba.
+- [ ] `ds/kth_floorplans` has empty per-plan directories next to the XMLs
+      (local artefact; the staging script copies XMLs only).
+
 ## Network design issues (found by reading the code)
 
 Correctness / robustness:
