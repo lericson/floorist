@@ -1,0 +1,184 @@
+// Floorist in onnxruntime (web or node): context tokens, the cached decoding
+// loop of floorist/g2/sample.py, and decoding tokens to wall segments.
+// The graphs come from `python -m floorist.onnx_export`.
+
+// Segments in metres -> the encoder's context_tokens (START, vertices, STOP,
+// then STOP padding), as VertexSequenceEncoder does in float32.
+export function contextTokens(segments, cfg) {
+  const {Q, S, max_num_tokens: T, max_num_context_segments: maxSegs,
+         tok_start, tok_stop, num_code_tokens} = cfg;
+  const half = Math.fround(S/2), perMetre = Math.fround(Q/S);
+  const index = (x) => Math.trunc(Math.fround(Math.fround(Math.fround(x) + half)*perMetre));
+  const tokens = new BigInt64Array(T).fill(BigInt(tok_stop));
+  tokens[0] = BigInt(tok_start);
+  let k = 1;
+  for (const seg of segments.slice(0, maxSegs)) {
+    let verts = seg.map(([x, y]) => index(x)*Q + index(y));
+    if (cfg.canonical_endpoints) {
+      const r2 = seg.map(([x, y]) => (2*index(x) - (Q - 1))**2 + (2*index(y) - (Q - 1))**2);
+      if (r2[1] < r2[0] || (r2[1] === r2[0] && verts[1] < verts[0])) verts = [verts[1], verts[0]];
+    }
+    for (const v of verts) tokens[k++] = BigInt(v + num_code_tokens);
+  }
+  return tokens;
+}
+
+// Vertex tokens -> segments [[x0, y0], [x1, y1]] in metres (VertexSequenceDecoder).
+export function decodeTokens(tokens, cfg) {
+  const {Q, S, num_code_tokens, tok_start, tok_stop} = cfg;
+  let toks = tokens[0] === tok_start ? tokens.slice(1) : tokens.slice();
+  const stop = toks.indexOf(tok_stop);
+  if (stop >= 0) toks = toks.slice(0, stop);
+  toks = toks.slice(0, toks.length - toks.length % 2);
+  const cell = Math.fround(S/Q), half = Math.fround(S/2);
+  const coord = (i) => Math.fround(Math.fround(Math.fround(i + 0.5)*cell) - half);
+  const segs = [];
+  for (let k = 0; k < toks.length; k += 2) {
+    const v = [toks[k] - num_code_tokens, toks[k + 1] - num_code_tokens];
+    segs.push(v.map((u) => [coord(Math.floor(u/Q)), coord(u % Q)]));
+  }
+  return segs;
+}
+
+// As web.py's segments_list: millimetres, y flipped, for the drawing code.
+export function toWebSegments(segments, kind) {
+  return segments.map(([[x0, y0], [x1, y1]]) => ({
+    start: {x: 1000*x0, y: -1000*y0}, end: {x: 1000*x1, y: -1000*y1}, kind}));
+}
+
+// top_p_logits of floorist/g2/sample.py for one row, in place.
+export function topP(logits, p) {
+  const n = logits.length;
+  const order = Array.from({length: n}, (_, i) => i).sort((a, b) => logits[b] - logits[a]);
+  const max = logits[order[0]];
+  let z = 0;
+  for (let i = 0; i < n; i++) z += Math.exp(logits[i] - max);
+  let cum = 0;
+  for (const i of order) {
+    const pi = Math.exp(logits[i] - max)/z;
+    if (p < cum) logits[i] = -Infinity;
+    cum += pi;
+  }
+  return logits;
+}
+
+// A tiny seedable PRNG (mulberry32) for reproducible sampling.
+export function mulberry32(seed) {
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0)/4294967296;
+  };
+}
+
+export class FlooristModel {
+  constructor(ort, encoder, decoder, cfg) {
+    Object.assign(this, {ort, encoder, decoder, cfg});
+  }
+
+  // Load encoder.onnx and decoder.onnx. *source* maps a file name to its
+  // bytes (Uint8Array) or path; sessionOptions are passed to onnxruntime.
+  // On WebGPU the cross-attention keys and values and the self-attention
+  // cache stay on the GPU between steps; only the logits come back.
+  static async load(ort, cfg, source, sessionOptions = {}) {
+    cfg = cfg.model ?? cfg;
+    const gpu = (sessionOptions.executionProviders ?? []).some((ep) => (ep.name ?? ep) === 'webgpu');
+    const stay = (names) => gpu ? {preferredOutputLocation: Object.fromEntries(names.map((n) => [n, 'gpu-buffer']))} : {};
+    const layers = Array.from({length: cfg.num_layers}, (_, l) => l);
+    const encoder = await ort.InferenceSession.create(await source('encoder.onnx'), {
+      ...sessionOptions, ...stay(layers.flatMap((l) => [`cross_k_${l}`, `cross_v_${l}`]))});
+    const decoder = await ort.InferenceSession.create(await source('decoder.onnx'), {
+      ...sessionOptions, ...stay(layers.flatMap((l) => [`present_k_${l}`, `present_v_${l}`]))});
+    return new FlooristModel(ort, encoder, decoder, cfg);
+  }
+
+  // Cross-attention keys and values for one occupancy grid and its visible segments.
+  async encode(gridmap, segments) {
+    const {ort, cfg} = this;
+    const feeds = {
+      gridmap: new ort.Tensor('uint8', Uint8Array.from(gridmap), [1, cfg.Q, cfg.Q]),
+      context_tokens: new ort.Tensor('int64', contextTokens(segments, cfg), [1, cfg.max_num_tokens]),
+    };
+    return await this.encoder.run(feeds);
+  }
+
+  // Sample a target token sequence (START, vertex tokens..., STOP) as
+  // floorist.g2.sample.sample does. greedy takes the most likely token
+  // instead (for testing). onStep(tokens) is called after each token.
+  async sample(cross, {topP: p = 0.8, temp = null, minNumSegments = 1, maxNumSegments = null,
+                       greedy = false, random = Math.random, onStep = null} = {}) {
+    const {ort, cfg} = this;
+    const L = cfg.num_layers;
+    const {tok_start: START, tok_stop: STOP} = cfg;
+    maxNumSegments ??= cfg.max_num_segments;
+    const empty = new ort.Tensor('float32', new Float32Array(0), [1, cross.cross_k_0.dims[1], 0, cross.cross_k_0.dims[3]]);
+    let past = {};
+    for (let l = 0; l < L; l++) past[`past_k_${l}`] = past[`past_v_${l}`] = empty;
+    const tokens = [START];
+    for (;;) {
+      const t = tokens.length - 1, numSegs = Math.floor(t/2);
+      if (maxNumSegments <= numSegs) break;
+      const feeds = {token: new ort.Tensor('int64', BigInt64Array.of(BigInt(tokens[t])), [1, 1]),
+                     position: new ort.Tensor('int64', BigInt64Array.of(BigInt(t)), [1]),
+                     ...past};
+      for (let l = 0; l < L; l++) {
+        feeds[`cross_k_${l}`] = cross[`cross_k_${l}`];
+        feeds[`cross_v_${l}`] = cross[`cross_v_${l}`];
+      }
+      const out = await this.decoder.run(feeds);
+      for (const old of Object.values(past)) if (old !== empty) old.dispose?.();
+      past = {};
+      for (let l = 0; l < L; l++) {
+        past[`past_k_${l}`] = out[`present_k_${l}`];
+        past[`past_v_${l}`] = out[`present_v_${l}`];
+      }
+      const logits = Float32Array.from(out.logits.data);
+      out.logits.dispose?.();
+      const next = this.nextToken(logits, {t, numSegs, p, temp, minNumSegments, greedy, random});
+      tokens.push(next);
+      onStep?.(tokens);
+      if (next === STOP) break;
+    }
+    if (tokens[tokens.length - 1] !== STOP) tokens.push(STOP);
+    return tokens;
+  }
+
+  nextToken(logits, {t, numSegs, p, temp, minNumSegments, greedy, random}) {
+    const {tok_start: START, tok_stop: STOP} = this.cfg;
+    const x = Array.from(logits, Number);
+    if (temp !== null && temp !== 1.0) for (let i = 0; i < x.length; i++) x[i] /= temp;
+    if (p !== null && p !== 1.0) topP(x, p);
+    let max = -Infinity;
+    for (const v of x) if (v > max) max = v;
+    const probs = x.map((v) => Math.exp(v - max));
+    const z = probs.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < probs.length; i++) probs[i] /= z;
+    probs[START] = 0;
+    if (t % 2 !== 0 || numSegs < minNumSegments) probs[STOP] = 0;
+    const mass = probs.reduce((a, b) => a + b, 0);
+    if (!(mass >= 1e-9)) return STOP;
+    if (greedy) {
+      let best = 0;
+      for (let i = 1; i < probs.length; i++) if (probs[i] > probs[best]) best = i;
+      return best;
+    }
+    let u = random()*mass;
+    for (let i = 0; i < probs.length; i++) {
+      u -= probs[i];
+      if (u < 0 && probs[i] > 0) return i;
+    }
+    for (let i = probs.length - 1; i >= 0; i--) if (probs[i] > 0) return i;
+    return STOP;
+  }
+
+  // Predicted walls for a gridmap: segments in metres.
+  async predict(gridmap, visible, options = {}) {
+    const cross = await this.encode(gridmap, visible);
+    try {
+      return decodeTokens(await this.sample(cross, options), this.cfg);
+    } finally {
+      for (const tensor of Object.values(cross)) tensor.dispose?.();
+    }
+  }
+}

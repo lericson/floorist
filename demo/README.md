@@ -1,0 +1,53 @@
+# Floorist demo in the browser
+
+A static version of the `floorist.g2.web` demo: drive a robot around a floor
+plan with the arrow keys, and press Enter to predict the walls it has not seen.
+Everything runs in the browser, with no server: the LIDAR simulation and
+occupancy grid (as before), the wall segments visible in the grid, and the
+model, through [onnxruntime-web](https://onnxruntime.ai/docs/get-started/with-javascript/web.html)
+(WebGPU where available, else WebAssembly).
+
+## Running it locally
+
+```sh
+python -m floorist.onnx_export demo/model     # from lericson/floorist; or --model-from DIR
+cd demo && python -m http.server 8000         # then open http://localhost:8000/
+```
+
+The page loads the model from `./model/` by default; `?model=URL` loads it from
+elsewhere, such as `?model=https://huggingface.co/lericson/floorist/resolve/main/onnx/`
+once the export is uploaded there. `?map=FILE.svg` picks the floor plan.
+
+## Files
+
+- `index.html`, `app.js`, `lib.js`: the demo page, from `floorist/g2/static`
+  (`index.html`, `appnew.js`, `lib.js`), with the server request replaced by
+  in-browser prediction and a loading indicator.
+- `js/visible.js`: `floorist.predict.visible_segments` in JavaScript: marching
+  squares, `dedupe`, `split_along` and the distance ordering, including numpy's
+  argsort, so the segments and their order are exactly Python's.
+- `js/model.js`: context tokens, the decoding loop of `floorist.g2.sample`
+  (top-p, temperature, the same token masks), and tokens back to segments.
+- `model/` (not in git): `encoder.onnx`, `decoder.onnx` and `config.json`
+  from `python -m floorist.onnx_export`.
+- `test/`: `npm test` checks `js/visible.js` against Python on 36 test samples
+  (`golden_visible.json`) and the whole JS pipeline, with greedy decoding in
+  onnxruntime-node, against PyTorch's greedy tokens (`golden_greedy.json`).
+  `tools/` makes the golden files and compares an export with PyTorch
+  (`verify_onnx.py`).
+
+## The ONNX export
+
+`encoder.onnx` takes the occupancy grid (uint8 codes) and the context tokens of
+the visible segments, and returns each decoder layer's cross-attention keys and
+values. `decoder.onnx` is one decoding step: a token, its position and the
+self-attention cache in; next-token logits and the extended cache out.
+
+Weights are stored as int8 with a scale per row by default (78 MB in all;
+`--dtype fp16` gives 154 MB, `fp32` 307 MB). Computation is float32 either way:
+onnxruntime turns the stored weights back into float32 when it loads the model.
+On 100 test samples (37,334 tokens) the test loss of the int8 and fp16 exports
+equals PyTorch's to four decimals (1.0472 bits/token).
+
+The floor plans `50057022.svg` (test set) and `50052753.svg` (training set) are
+KTH floor plans. `pixi-sound.js` is MIT licensed (see its header).

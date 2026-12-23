@@ -166,7 +166,9 @@ def export(model, cfg, out_dir: Path, *, dtype: str = 'fp32', opset: int = 17) -
             compress_weights(m, dtype)
             onnx.save(m, str(out_dir / name))
 
-    (out_dir / 'config.json').write_text(json.dumps(demo_config(model, cfg), indent=2) + '\n')
+    config = demo_config(model, cfg)
+    config['model']['weights'] = dtype
+    (out_dir / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
 
 
 def compress_weights(m, dtype: str, min_size: int = 4096) -> None:
