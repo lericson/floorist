@@ -16,12 +16,16 @@ Jensfelt). [Paper](https://lericson.se/papers/Ericson_2024_Floorist.pdf) ·
 
 ## Install
 
-Python 3.11 or later and PyTorch.
+Python 3.11 or later and PyTorch. With [uv](https://docs.astral.sh/uv/):
 
 ```sh
 git clone https://github.com/lericson/floorist && cd floorist
-python3 -m venv .venv && .venv/bin/pip install -e '.[hub,test]'
+uv venv && uv pip install -e '.[hub,test]'
+uv run pytest -q tests      # tests
+uvx ty check                # type check
 ```
+
+Or with plain pip: `python3 -m venv .venv && .venv/bin/pip install -e '.[hub,test]'`.
 
 `requirements-snapshot.txt` pins the versions this was last tested with.
 
