@@ -121,7 +121,7 @@ TensorTransform: TypeAlias = Callable[[torch.Tensor], torch.Tensor]
 
 class AutoRegressiveModel(nn.Module):
 
-    image_encoder:  TensorTransform
+    image_encoder:  TensorTransform | None
     mask:           torch.Tensor
     image_pos:      torch.Tensor
     context_segemb: SegmentsEmbedding
@@ -133,7 +133,7 @@ class AutoRegressiveModel(nn.Module):
     modalities:     Container[Modality]
 
     def __init__(self, *,
-                 image_encoder:  TensorTransform,
+                 image_encoder:  TensorTransform | None,
                  context_segemb: SegmentsEmbedding,
                  target_segemb:  SegmentsEmbedding,
                  decoder:        decoder.Decoder,
@@ -205,6 +205,7 @@ class AutoRegressiveModel(nn.Module):
         tokens, pos, pad = [], [], []
 
         if 'context_gridmap' in self.modalities:
+            assert self.image_encoder is not None
             tokens.append(self.image_encoder(torch.stack(contexts.image)))
             if self.rope2d:
                 pos.append(self.image_pos.expand(len(tokens[-1]), -1, -1))
@@ -263,7 +264,7 @@ class AutoRegressiveModel(nn.Module):
 
         with stats.timed('trafo'):
 
-            kw = {}
+            kw: dict[str, Any] = {}
             if self.rope2d:
                 tokens = seqs if isinstance(seqs, torch.Tensor) else \
                     nn.utils.rnn.pad_sequence(list(seqs), batch_first=True, padding_value=TOK_STOP)
@@ -332,7 +333,7 @@ class AutoRegressiveModel(nn.Module):
     _obsolete_suffixes = ('.vertex_grid_size', '.num_vertex_tokens', '.vertex_grid_inds',
                           '.vertex_grid_inds_flat', '.proto_pixel', '._target_cache')
 
-    def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True) -> Any:
+    def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True, assign: bool = False) -> Any:
 
         renamings = {'input_segemb':   'context_segemb',
                      'predict_segemb': 'target_segemb'}
@@ -350,7 +351,7 @@ class AutoRegressiveModel(nn.Module):
         state_dict = {rename(key): value for key, value in state_dict.items()
                       if key not in self._obsolete_keys and not key.endswith(self._obsolete_suffixes)}
 
-        return super().load_state_dict(state_dict, strict=strict)
+        return super().load_state_dict(state_dict, strict=strict, assign=assign)
 
 
 class VertexProjection(nn.Module):
@@ -379,6 +380,7 @@ def image_positions(cfg: FlooristConfig) -> torch.Tensor:
     the robot, in the frame of token_pos (vertex (a, b) is on pixel (Q-1-b, a))."""
     if not isinstance(cfg.image_encoder, ViTConfig):
         raise ValueError('rope2d needs the ViT image encoder')
+    assert cfg.image_shape is not None
     h, w, _ = cfg.image_shape
     p = cfg.image_encoder.patch_size
     rows, cols = torch.meshgrid(torch.arange(h // p), torch.arange(w // p), indexing='ij')
@@ -414,6 +416,7 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
 
 
 def proj_from_config(cfg: FlooristConfig) -> nn.Module:
+    assert cfg.vertex_grid_size is not None
     vocab_size = NUM_CODE_TOKENS + int(np.prod(cfg.vertex_grid_size))
     std = 1/np.sqrt(3*cfg.embed_dim)  # As nn.Linear's uniform init
     if cfg.vertex_embedding in ('structured', 'fourier'):
@@ -421,7 +424,7 @@ def proj_from_config(cfg: FlooristConfig) -> nn.Module:
     return nn.Linear(cfg.embed_dim, vocab_size)
 
 
-def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> nn.Module:
+def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> AutoRegressiveModel:
     "Build the model"
 
     target_segemb = segment_embedding_from_config(cfg, device=device, dtype=dtype)

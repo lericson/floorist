@@ -416,8 +416,8 @@ class Config:
             elif (have := getattr(self.model, name)) is None:
                 changes[name] = value
             elif have != value:
-                raise ConfigError(f'models.{self.global_.model}.{name} = {list(have)} disagrees '
-                                  f'with datasets.{self.global_.dataset}, which gives {list(value)}')
+                raise ConfigError(f'models.{self.global_.model}.{name} = {_plain(have)} disagrees '
+                                  f'with datasets.{self.global_.dataset}, which gives {_plain(value)}')
         if changes:
             object.__setattr__(self, 'model', dataclasses.replace(self.model, **changes))
 
@@ -570,7 +570,7 @@ def _build(cls: type, data: Any, where: str) -> Any:
     elif type_name is not None and type_name != getattr(cls, 'type', None):
         raise ConfigError(f'{where}: unknown key \'type\'')
 
-    fields = {f.name: f for f in dataclasses.fields(cls) if f.init}
+    fields = {f.name: f for f in dataclasses.fields(cls) if f.init}  # ty: ignore[invalid-argument-type]  # sections are dataclasses
     hints = typing.get_type_hints(cls)
 
     if (unknown := set(data) - set(fields)):
@@ -734,8 +734,10 @@ def parse_args(args: Sequence[str] | None = None,
             rest.extend((arg, *it))
         elif arg.startswith('--') and _is_override(key := arg[2:].partition('=')[0]):
             _, eq, text = arg.partition('=')
-            if not eq and (text := next(it, None)) is None:
-                parser.error(f'{arg}: expected a value')
+            if not eq:
+                if (value := next(it, None)) is None:
+                    parser.error(f'{arg}: expected a value')
+                text = value
             overrides.append((key, parse_value(text)))
         else:
             rest.append(arg)

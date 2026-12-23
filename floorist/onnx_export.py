@@ -60,7 +60,8 @@ def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bo
     return torch.where(valid[..., None], x, 0.0)
 
 
-def cross_kv(layer: nn.Module, memory: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+def cross_kv(layer: decoder_mod.DecoderLayer | decoder_mod.RZTXDecoderLayer,
+             memory: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     if isinstance(layer, decoder_mod.RZTXDecoderLayer):
         return (decoder_mod.mha_heads(layer.multihead_attn, memory, 1),
                 decoder_mod.mha_heads(layer.multihead_attn, memory, 2))

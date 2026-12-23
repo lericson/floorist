@@ -32,6 +32,7 @@ MODELS = ['floorist', 'flooral_rztx', 'flooral', 'flooral_rope']
 def tiny_model(name, seed=0):
     torch.manual_seed(seed)
     cfg = config.load(overrides=[('global.model', name), ('global.device', 'cpu'), *TINY])
+    assert isinstance(cfg.model, config.FlooristConfig)
     m = model_from_config(cfg.model, device='cpu', dtype=torch.float32)
     # Zero-initialized gates would make every layer the identity.
     with torch.no_grad():
@@ -92,6 +93,7 @@ def test_rztx_layer_matches_multihead_attention(ff_norm3):
     torch.manual_seed(0)
     layer = RZTXDecoderLayer(d_model=32, nhead=4, dim_feedforward=64, activation='gelu',
                              ff_norm3=ff_norm3).eval()
+    assert isinstance(layer.resweight, nn.Parameter)
     with torch.no_grad():
         layer.resweight.fill_(0.7)
         for norm in (layer.norm1, layer.norm2, layer.norm3):
@@ -133,13 +135,14 @@ def test_pretrained_floorist_loss():
     "The pretrained Floorist's loss on 12 test examples, as computed by the original decoder"
     from floorist.g2.loader import exrefs_iter, exrefs_to_batches_iter
     cfg = config.load(overrides=[('global.model', 'floorist'), ('global.device', 'cpu')])
+    assert isinstance(cfg.model, config.FlooristConfig)
     m = model_from_config(cfg.model, device='cpu', dtype=torch.float32)
     m.load_state_dict(torch.load(PRETRAINED, map_location='cpu'), strict=True)
     m.eval()
     exrefs = list(exrefs_iter([TEST_PLAN], modalities=cfg.model.modalities,
                               embedding_scale=cfg.dataset.embedding_scale))
     exrefs = exrefs[::len(exrefs)//12][:12]
-    batches = exrefs_to_batches_iter(iter(exrefs), batch_size=6, device='cpu', dtype=torch.float32)
+    batches = exrefs_to_batches_iter(iter(exrefs), batch_size=6, device=torch.device('cpu'), dtype=torch.float32)
     with torch.no_grad():
         losses = [float(m.loss(b).nll) for b in batches]
     assert np.mean(losses) == pytest.approx(1.14517, abs=2e-5)

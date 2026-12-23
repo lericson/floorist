@@ -30,8 +30,8 @@ def test_export_matches_torch(tmp_path, name, mask_memory, dtype):
 
     enc = ort.InferenceSession(str(tmp_path / 'encoder.onnx'))
     dec = ort.InferenceSession(str(tmp_path / 'decoder.onnx'))
-    cross = enc.run(None, {'gridmap': image.numpy()[None],
-                           'context_tokens': context_tokens(m, segments.numpy())})
+    cross = [np.asarray(a) for a in enc.run(None, {'gridmap': image.numpy()[None],
+                                                   'context_tokens': context_tokens(m, segments.numpy())})]
     L = len(m.decoder.layers)
     H, Dh = cross[0].shape[1], cross[0].shape[3]
     past = [np.zeros((1, H, 0, Dh), np.float32) for _ in range(2*L)]
@@ -42,7 +42,7 @@ def test_export_matches_torch(tmp_path, name, mask_memory, dtype):
         feeds.update({f'cross_{kv}_{l}': cross[2*l + j] for l in range(L) for j, kv in enumerate('kv')})
         if mask_memory:
             feeds['memory_bias'] = cross[2*L]
-        logits, *past = dec.run(None, feeds)
+        logits, *past = (np.asarray(a) for a in dec.run(None, feeds))
         got.append(logits[0] - np.logaddexp.reduce(logits[0].astype(np.float64)))
     tol = 1e-4 if dtype == 'fp32' else 5e-2
     np.testing.assert_allclose(np.array(got), want, atol=tol)
