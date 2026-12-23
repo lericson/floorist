@@ -17,12 +17,15 @@ from .embed import (NUM_CODE_TOKENS, TOK_STOP,
 
 
 def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
-    f = dict(device=device, dtype=dtype)
+    f: dict[str, Any] = dict(device=device, dtype=dtype)
     ranges = [torch.arange(v, **f) if isinstance(v, int) else torch.tensor(v, **f) for v in ranges]
     return torch.meshgrid(*ranges, indexing=indexing, **kw)
 
 
 class BitChromatization(nn.Module):
+
+    proto_pixel: torch.Tensor
+
     def __init__(self, *, nbits=4, clear_bits=0, device=None, dtype=None):
         super().__init__()
         self.nbits = nbits
@@ -119,6 +122,8 @@ TensorTransform: TypeAlias = Callable[[torch.Tensor], torch.Tensor]
 class AutoRegressiveModel(nn.Module):
 
     image_encoder:  TensorTransform
+    mask:           torch.Tensor
+    image_pos:      torch.Tensor
     context_segemb: SegmentsEmbedding
     target_segemb:  SegmentsEmbedding
     decoder:        decoder.Decoder

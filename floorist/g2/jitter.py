@@ -15,12 +15,12 @@ def rotate_image_coords(R, I, J):
     Y = -((I + 0.5) - h/2)
     del I, J
 
-    P = torch.stack([X, Y], axis=-1)
+    P = torch.stack([X, Y], dim=-1)
     del X, Y
 
     # Transpose R because R @ X.T = (X @ R.T).T
     P_ = P @ R.T
-    X_, Y_ = torch.unbind(P_, axis=-1)
+    X_, Y_ = torch.unbind(P_, dim=-1)
     del P, P_
 
     #J_ = w/2*( X_ + 1) % w

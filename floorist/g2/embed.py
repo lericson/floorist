@@ -37,6 +37,10 @@ NUM_VERTICES_PER_SEGMENT = 2
 
 
 class VertexSequenceEncoder(nn.Module):
+
+    scale:            torch.Tensor
+    vertex_grid_size: torch.Tensor
+
     def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False):
         super().__init__()
         self.register_buffer('scale', torch.as_tensor(scale), persistent=False)
@@ -94,6 +98,11 @@ class VertexSequenceEncoder(nn.Module):
 
 
 class VertexSequenceDecoder(nn.Module):
+
+    scale:                 torch.Tensor
+    vertex_grid_size:      torch.Tensor
+    vertex_grid_inds_flat: torch.Tensor
+
     def __init__(self, scale, vertex_grid_size):
         super().__init__()
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
@@ -150,6 +159,8 @@ class StructuredVertexTable(nn.Module):
     per-vertex residual that starts at zero. Each of the n parts is
     initialized with std/sqrt(n), so their sum has std *std*."""
 
+    parts_idx: torch.Tensor
+
     def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, residual=True,
                  features=('row', 'col', 'radius', 'dice')):
         super().__init__()
@@ -184,6 +195,8 @@ class FourierVertexTable(nn.Module):
     The features are sines and cosines of the row, column and distance from the
     grid center at *num_freqs* geometrically spaced periods, from the grid size
     down to two cells, and of the position within the dicing grid."""
+
+    features: torch.Tensor
 
     def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32, residual=True,
                  features=('row', 'col', 'radius', 'dice')):

@@ -4,7 +4,7 @@ import logging
 import random
 from itertools import islice
 from pathlib import Path
-from typing import (Collection, Iterable, Iterator, Literal, MutableSequence,
+from typing import (Any, Collection, Iterable, Iterator, Literal, MutableSequence,
                     TypeAlias, TypeVar, overload)
 
 import numpy as np
@@ -188,7 +188,7 @@ def batch_iters_from_config(cfg: Config, *, cycle=True, shuffle=True) -> tuple[I
     exrefs_train_iter     = _iter(exrefs_train,    cycle=cycle, shuffle=shuffle)
     exrefs_validate_iter  = _iter(exrefs_validate, cycle=cycle, shuffle=shuffle)
 
-    kw = dict(batch_size=batch_size, device=cfg.device, dtype=cfg.dtype,
+    kw: dict[str, Any] = dict(batch_size=batch_size, device=cfg.device, dtype=cfg.dtype,
               fields=modality_fields(cfg.model.modalities))
     train_batches    = exrefs_to_batches_iter(exrefs_train_iter,    use_jitter=True,  **kw)
     validate_batches = exrefs_to_batches_iter(exrefs_validate_iter, use_jitter=False, **kw)

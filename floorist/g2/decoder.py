@@ -10,6 +10,7 @@ x and half by y).
 """
 
 import math
+from typing import Any
 
 import torch
 from torch import Tensor, nn
@@ -34,7 +35,7 @@ def rope2d(x: Tensor, pos: Tensor, *, min_period=2.0, max_period=256.0) -> Tenso
 class Attention(nn.Module):
     def __init__(self, d_model, nhead, *, device=None, dtype=None):
         super().__init__()
-        kw = dict(device=device, dtype=dtype)
+        kw: dict[str, Any] = dict(device=device, dtype=dtype)
         self.nhead = nhead
         self.q   = nn.Linear(d_model, d_model, **kw)
         self.k   = nn.Linear(d_model, d_model, **kw)
@@ -59,7 +60,7 @@ class DecoderLayer(nn.Module):
     def __init__(self, *, d_model, nhead, dim_feedforward, dropout=0.1,
                  activation='gelu', re_zero=True, device=None, dtype=None):
         super().__init__()
-        kw = dict(device=device, dtype=dtype)
+        kw: dict[str, Any] = dict(device=device, dtype=dtype)
         self.norm_sa    = nn.LayerNorm(d_model, **kw)
         self.norm_ca    = nn.LayerNorm(d_model, **kw)
         self.norm_ff    = nn.LayerNorm(d_model, **kw)
@@ -139,7 +140,7 @@ class RZTXDecoderLayer(nn.Module):
                  activation='relu', layer_norm_eps=1e-5, re_zero=True,
                  ff_norm3=False, device=None, dtype=None):
         super().__init__()
-        kw = dict(device=device, dtype=dtype)
+        kw: dict[str, Any] = dict(device=device, dtype=dtype)
         self.ff_norm3 = ff_norm3
         self.self_attn      = nn.MultiheadAttention(d_model, nhead, dropout=0.0, batch_first=True, **kw)
         self.multihead_attn = nn.MultiheadAttention(d_model, nhead, dropout=0.0, batch_first=True, **kw)
