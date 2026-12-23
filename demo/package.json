@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Static in-browser demo of Floorist; see README.md",
   "scripts": {
-    "test": "node test/visible.test.mjs && node test/model.test.mjs"
+    "test": "node test/topp.test.mjs && node test/visible.test.mjs && node test/model.test.mjs"
   },
   "devDependencies": {
     "onnxruntime-node": "1.31.1",
