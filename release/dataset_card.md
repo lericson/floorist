@@ -66,8 +66,8 @@ full test set (`python -m floorist.g2.evaluate`):
 
 | Model | Loss (bits/token) | Accuracy (%) |
 |---|---|---|
-| Floorist 15×15 m | TBD | TBD |
-| Floorist without window labels | TBD | TBD |
+| Floorist 15×15 m | 1.116 | 82.1 |
+| Floorist without window labels | 1.123 | 81.9 |
 
 Loss is the negative log-likelihood per token of the target wall sequence in
 bits, and accuracy is the share of tokens where the most likely token is the

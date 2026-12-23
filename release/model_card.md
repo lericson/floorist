@@ -70,8 +70,8 @@ Test loss per target token on the
 
 | Model | Loss (bits/token) | Accuracy (%) |
 |---|---|---|
-| `floorist` | TBD | TBD |
-| `floorist_nowindow` | TBD | TBD |
+| `floorist` | 1.116 | 82.1 |
+| `floorist_nowindow` | 1.123 | 81.9 |
 
 In the paper, predictions improve the estimate of information gain at
 exploration frontiers over non-predictive and dense (U-Net) baselines.

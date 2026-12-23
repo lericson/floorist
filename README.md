@@ -53,8 +53,8 @@ without arguments shows all options.
 
 | Model | Config | Test loss (bits/token) | Accuracy |
 |---|---|---|---|
-| Floorist, 15×15 m | `--model=floorist` | TBD | TBD |
-| Floorist without window labels | `--model=floorist_nowindow` | TBD | TBD |
+| Floorist, 15×15 m | `--model=floorist` | 1.116 | 82.1 % |
+| Floorist without window labels | `--model=floorist_nowindow` | 1.123 | 81.9 % |
 
 Load them with `floorist.hub.from_pretrained('lericson/floorist')` (or
 `subfolder='nowindow'`), which downloads them from the Hugging Face Hub and

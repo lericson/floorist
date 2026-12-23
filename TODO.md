@@ -92,7 +92,7 @@ train/test split by building.
       document `make_dataset.sh`.
 - [x] `exp_*` scripts and `select_gpu.sh` replaced by config sections (README table).
 - [x] README: install, data, training, evaluation, citation (RA-L 9(8), DOI from Crossref).
-- [ ] Fill in the README's pretrained-model table from `runs/baseline/`.
+- [x] Pretrained-model tables filled in from `runs/baseline/` (1.116 / 82.1 %, nowindow 1.123 / 81.9 %).
 - [ ] Add a minimal "train on a tiny dataset" path and a CI smoke test.
 - [x] `floorist/cnn` kept (U-Net baseline); SETR option removed.
 - [ ] `floorist/g2/static`: pixi-sound v6 is MIT (keep its notice). `bonk.mp3`
@@ -143,7 +143,7 @@ What the mixin requires of the code:
       module-level asserts. Move them to `tests/`.
 - [x] (the published safetensors use current names) Keep `load_state_dict` renaming only for loading old checkpoints. Convert
       the published checkpoint once.
-- [x] (draft in `release/model_card.md`; fill in the test numbers) Write a model card covering intended use, training data, resolution and
+- [x] (`release/model_card.md`) Write a model card covering intended use, training data, resolution and
       scale (121×121 grid over 15 m), the input format (bit-packed occupancy
       grid + segments) and limitations.
 - [x] (`floorist/predict.py`; `web.py` uses it) Provide a `predict(gridmap, segments) -> segments` function that hides
