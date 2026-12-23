@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from heapq import heapify, heappop, heappush
 
@@ -10,6 +11,8 @@ from scipy.spatial import KDTree, distance
 from .basic import extend_segments, njit, segments_view, split_segments
 from .intersect import split_along
 from .trim import trim, trim_stitch
+
+log = logging.getLogger(__name__)
 
 
 def segments_to_graph(segments: np.ndarray) -> nx.Graph:
@@ -220,12 +223,11 @@ def clockwise_angle(a: LineSegment, b: LineSegment) -> float:
 
 
 def reachable(G, v, dist, max_dist, visited):
+    "(distance, vertex) for vertices within max_dist of v along the graph, nearest first"
     points = G.graph['points']
-    # BUG: heapify works in place and returns None, so this generator yields
-    # nothing and _find_outline's reachable_map is always empty. Fixing it
-    # changes the outlines, and so the generated datasets; left as is.
-    heap = heapify([(dist, v)])
-    while heap:  # ty: ignore[redundant-condition]
+    heap = [(dist, v)]
+    heapify(heap)
+    while heap:
         dist, v = heappop(heap)
         if max_dist < dist:
             continue
@@ -241,7 +243,14 @@ def _find_outline(G, walls, uv, vertices_tree, *,
                   max_cos_theta=-0.98,
                   max_gap=1.5,
                   tol=5e-4,
+                  follow_graph=False,
                   debug=lambda *a: None):
+    """Trace an outline from edge uv. With follow_graph, a jump to a nearby
+    vertex that is also reachable along the graph from one of v's neighbours
+    goes to that neighbour instead, so the outline follows the walls. From
+    2023-05-27 on, a bug in reachable() disabled this, and the paper's data
+    and the released test set were made without it; follow_graph=False keeps
+    that."""
 
     points = G.graph['points']
     edge_map = G._adj
@@ -293,7 +302,8 @@ def _find_outline(G, walls, uv, vertices_tree, *,
 
         reachable_map = {w_: (d, w)
                          for w in set(G._adj[v]) - visited
-                         for d, w_ in reachable(G, w, 0.0, max_dist=2*max_gap, visited=set(visited))}
+                         for d, w_ in reachable(G, w, 0.0, max_dist=2*max_gap, visited=set(visited))} \
+                        if follow_graph else {}
 
         _, Ws = vertices_tree.query(points[v],
                                     k=20,
@@ -415,7 +425,19 @@ def points_inside(points, polygon, *, include_boundary=True, boundary_tol=1e-2):
     return path.contains_points(points, radius=radius)
 
 
-def find_outlines(segs, *, max_gap=1.5):
+def find_outlines(segs, *, max_gap=1.5, follow_graph=False) -> list:
+    """The outlines of segs, as lists of segments. With follow_graph (see
+    _find_outline), plans where that fails (2 of the 165 KTH plans) fall back
+    to tracing without it."""
+    if follow_graph:
+        try:
+            return list(_find_outlines(segs, max_gap=max_gap, follow_graph=True))
+        except (RuntimeError, ValueError) as e:
+            log.warning('outline finding with follow_graph failed (%s); tracing without it', e)
+    return list(_find_outlines(segs, max_gap=max_gap, follow_graph=False))
+
+
+def _find_outlines(segs, *, max_gap, follow_graph):
 
     # Want walls to only have breaks where necessary.
     walls = split_segments(trim_stitch(segs))
@@ -437,7 +459,7 @@ def find_outlines(segs, *, max_gap=1.5):
 
         uv = find_clockwise_exterior_edge(G, mask=~inside_some_outline)
 
-        polygon = _find_outline(G, walls, uv, vertices_tree, max_gap=max_gap)
+        polygon = _find_outline(G, walls, uv, vertices_tree, max_gap=max_gap, follow_graph=follow_graph)
 
         inside_this_outline = points_inside(points, points[polygon])
 

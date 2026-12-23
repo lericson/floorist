@@ -35,7 +35,7 @@ class Extract:
 
 
 def extract_segments(fplan: FloorPlan, *, cluster_points_dist, trim_min_cost,
-                     transparency=True, clean=True) -> Extract:
+                     transparency=True, clean=True, outline_follow_graph=False) -> Extract:
 
     lines   = find_segs(fplan, kinds=set())
     walls   = find_segs(fplan, kinds={'~portal'})
@@ -48,7 +48,7 @@ def extract_segments(fplan: FloorPlan, *, cluster_points_dist, trim_min_cost,
         windows = cleaned_segments(windows, **kw)
         windows = realign_windows(windows, walls)
 
-    outlines = [segments_view(outline) for outline in find_outlines(lines)]
+    outlines = [segments_view(outline) for outline in find_outlines(lines, follow_graph=outline_follow_graph)]
     outlines_cat = np.concatenate(outlines)
 
     exterior = is_exterior_windows(outlines=outlines_cat, windows=windows)
