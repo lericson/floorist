@@ -80,12 +80,12 @@ train/test split by building.
 
 ## Before publishing on GitHub
 
-- [ ] Pick a license. `pyproject.toml` currently says "Ask me and I'll tell you".
-      MIT or Apache-2.0 for the code, and say separately what applies to weights.
+- [x] License: MIT (`LICENSE`), for the code and the weights.
 - [ ] Fix `pyproject.toml`: the homepage URL and the authors. (Subpackages and
       `matplotlib` are done; `numba` is pinned below 0.60.)
-- [ ] Find out whether the KTH floor plan dataset may be redistributed. If not,
-      document how to get it and run `make_dataset.sh`.
+- [ ] The KTH floor plans may be redistributed. Publish the generated dataset
+      on the Hugging Face Hub (see below), with the KTH citation, and still
+      document `make_dataset.sh`.
 - [ ] Remove hard-coded paths: `/ds/kth_floorplans/...` in `exp_*/experiment`,
       `../../env/bin/python3`, `select_gpu.sh` (cluster specific).
 - [ ] `exp_*/run` makes git tags on every run. Keep it, but document it.
@@ -171,15 +171,6 @@ Modelling:
       take about 22 M of the 77 M parameters. `model.vertex_embedding` now offers
       `structured` and `fourier` alternatives; see `RESEARCH.md` for the analysis
       and the planned A/B.
-- [ ] Context segments get a learned `seg_num_embed`, so the context is
-      order-dependent even though segments are a set. Consider dropping it for
-      the context embedding.
-- [ ] There is no modality/type embedding separating image tokens from
-      context-segment tokens in the cross-attention memory. They are only
-      distinguished by their separate embedding tables.
-- [ ] Positional information for the target sequence only comes through the
-      segment index + vertex-within-segment embeddings (`position_embed` is
-      commented out). That is fine, but document it.
 - [ ] `max_num_segments_embed = 500` is a hard cap with learned per-index
       embeddings. Sequences beyond it raise an error.
 - [x] Per-sample Python loops in embedding and loss are batched

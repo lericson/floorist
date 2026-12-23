@@ -7,7 +7,7 @@ name = "floorist"
 version = "0.1"
 description = "Floorist"
 authors = [{name = "Ludvig Ericson", email = "ludvig@lericson.se"}]
-license = {text = "Ask me and I'll tell you"}
+license = {text = "MIT"}
 #homepage = "https://github.com/lericson/floorist"
 
 dependencies = [
