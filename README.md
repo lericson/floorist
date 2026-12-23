@@ -61,6 +61,16 @@ Load them with `floorist.hub.from_pretrained('lericson/floorist')` (or
 returns the model and its config; `pip install -e '.[hub]'` first.
 `python -m floorist.hub` exports a trained `model.pt` in the same format.
 
+```python
+from floorist.hub import from_pretrained
+from floorist.predict import predict
+model, cfg = from_pretrained('lericson/floorist')
+[walls] = predict(model, cfg, gridmap)   # (N, 2, 2) endpoints in metres, robot at the origin
+```
+
+`gridmap` is a 121×121 array of `OccupancyGrid` codes (unknown, free,
+occupied, window) covering 15×15 m around the robot; see `floorist/predict.py`.
+
 Measured with `python -m floorist.g2.evaluate` on the full released test set
 (9 plans, 50 paths each, 15,873 samples). The paper reports 1.13 and 1.17 bits
 on its own regeneration of the test buildings.
@@ -116,7 +126,11 @@ has not seen yet.
   title   = {Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans},
   author  = {Ericson, Ludvig and Jensfelt, Patric},
   journal = {IEEE Robotics and Automation Letters},
+  volume  = {9},
+  number  = {8},
+  pages   = {6832--6839},
   year    = {2024},
+  doi     = {10.1109/LRA.2024.3410164},
 }
 ```
 

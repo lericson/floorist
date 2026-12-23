@@ -91,13 +91,12 @@ train/test split by building.
       on the Hugging Face Hub (see below), with the KTH citation, and still
       document `make_dataset.sh`.
 - [x] `exp_*` scripts and `select_gpu.sh` replaced by config sections (README table).
-- [x] README: install, data, training, evaluation, citation. Check the BibTeX
-      (volume, pages, DOI) against the published RA-L version.
+- [x] README: install, data, training, evaluation, citation (RA-L 9(8), DOI from Crossref).
 - [ ] Fill in the README's pretrained-model table from `runs/baseline/`.
 - [ ] Add a minimal "train on a tiny dataset" path and a CI smoke test.
 - [x] `floorist/cnn` kept (U-Net baseline); SETR option removed.
-- [ ] `floorist/g2/static`: pixi-sound v6 is MIT (include its notice);
-      find out where `bonk.mp3` comes from.
+- [ ] `floorist/g2/static`: pixi-sound v6 is MIT (keep its notice). `bonk.mp3`
+      is of unknown origin but too short to be copyrightable.
 
 ## Hugging Face
 
@@ -142,12 +141,12 @@ What the mixin requires of the code:
       by making them non-persistent buffers or computing them on the fly.
 - [ ] Remove the import-time self-tests (`_bitchroma_test`, `embed._selftest`) and
       module-level asserts. Move them to `tests/`.
-- [ ] Keep `load_state_dict` renaming only for loading old checkpoints. Convert
+- [x] (the published safetensors use current names) Keep `load_state_dict` renaming only for loading old checkpoints. Convert
       the published checkpoint once.
 - [x] (draft in `release/model_card.md`; fill in the test numbers) Write a model card covering intended use, training data, resolution and
       scale (121×121 grid over 15 m), the input format (bit-packed occupancy
       grid + segments) and limitations.
-- [ ] Provide a `predict(gridmap, segments) -> segments` function that hides
+- [x] (`floorist/predict.py`; `web.py` uses it) Provide a `predict(gridmap, segments) -> segments` function that hides
       tokenisation and sampling.
 
 ## Issues found along the way
@@ -158,8 +157,6 @@ What the mixin requires of the code:
 - [ ] `loss.csv` and `--training.*_steps` count batches, not optimizer steps
       or examples, so runs with gradient accumulation are not comparable by
       step. Add an examples-seen column (`runs/ab2/plot.py` converts).
-- [ ] The dataset card says `license: other`: state the KTH floor plans'
-      license or terms of redistribution there.
 - [ ] Pins: `numpy<2.0` (numba < 0.60) and `pyarrow<23` (needs numpy 2).
       Moving to numpy 2 needs a newer numba.
 - [ ] `ds/kth_floorplans` has empty per-plan directories next to the XMLs

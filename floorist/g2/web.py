@@ -2,20 +2,20 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+from functools import wraps
 from pathlib import Path
-from threading import Semaphore
-from typing import Awaitable, Callable, TypeVar
+from threading import Lock
+from typing import Callable
 
 import numpy as np
 import torch
 from flask import Flask, request, make_response
-from flask.typing import ResponseReturnValue, RouteCallable
+from flask.typing import ResponseReturnValue
 
 from ..config import Config, FlooristConfig, parse_args
 from ..lisa.occupancy_grid import OccupancyGrid
-from ..types import Batch, Example
+from ..predict import predict, visible_segments
 from .model import model_from_config
-from .sample import sample
 
 static_dirname = 'static'
 app = Flask(__name__, static_url_path='', static_folder=static_dirname)
@@ -35,41 +35,13 @@ symbol_lut = np.full(255, 255, dtype=np.uint8)
 symbol_lut[list(symbols.keys())] = list(symbols.values())
 
 
-def recover_segments(ogm_cells: torch.Tensor) -> torch.Tensor:
-    from .annotate_ms import (Grids, LocatedGrid, dedupe, order_segments,
-                              recover_all, sort_vertices, split_along)
-    device, dtype = cfg.device, cfg.dtype
-    dice_grid     = Grids.from_dataset(cfg.dataset).dice_grid
-    ogm_cells     = ogm_cells.clone()
-    ogm_scale     = torch.as_tensor(np.broadcast_to(cfg.dataset.dataset_scale, (2,)))
-    ogm_scale_th  = torch.as_tensor(ogm_scale/2.0, dtype=dtype, device=device)
-    recovered = recover_all(ogm_cells[None], ogm_scale_th)[0]
-
-    lg = LocatedGrid([],
-                     origin_xy=np.r_[0.0, 0.0],
-                     scale_xy=ogm_scale,
-                     scale_ij=ogm_cells.shape)
-
-    sort_vertices(recovered)
-    recovered = lg.xy(lg.ij(recovered, dtype=np.int64, floor=True))
-    recovered = dedupe(recovered)
-    recovered = split_along(recovered, dice_grid)
-    recovered = split_along(recovered, recovered)
-    recovered = order_segments(recovered, order='distance')
-
-    return torch.as_tensor(recovered, dtype=dtype, device=device)
-
-
-T_route = TypeVar('T_route', bound=RouteCallable)
-def one_at_a_time(f: RouteCallable) -> Callable[..., Awaitable[ResponseReturnValue]]:
-    sem = Semaphore()
-    async def wrapper(*args, **kwds) -> ResponseReturnValue:
-        with sem:
-            rv = f(*args, **kwds)
-            if isinstance(rv, Awaitable):
-                return await rv
-            else:
-                return rv
+def one_at_a_time(f: Callable[..., ResponseReturnValue]) -> Callable[..., ResponseReturnValue]:
+    "Run *f* for one request at a time; the model is not shared between requests"
+    lock = Lock()
+    @wraps(f)
+    def wrapper(*args, **kwds) -> ResponseReturnValue:
+        with lock:
+            return f(*args, **kwds)
     return wrapper
 
 
@@ -83,28 +55,16 @@ def generate() -> ResponseReturnValue:
 
     assert lines[0] == b'TILE MAP'
 
-    device, dtype = cfg.device, cfg.dtype
 
     top_p = np.clip(float(request.args.get('top_p', 1.0)), 0.0, 1.0)
     temp  = np.clip(float(request.args.get('temp', 1.0)), 1e-4, 100.0)
 
     image_np = symbol_lut[np.array([list(row) for row in lines[1:]])]
-    image_th = torch.as_tensor(image_np).to(device=device, dtype=torch.uint8)
-    segments_th = recover_segments(image_th)
-    #segments_th = torch.empty(0, 2, 2).to(device=device, dtype=dtype)
-    sequence_th = torch.empty(0).to(device=device, dtype=dtype)
+    visible  = visible_segments(image_np, cfg)
+    [walls]  = predict(model, cfg, image_np, visible, top_p=top_p, temp=temp)
 
-    ex = Example(context=Example.Modalities(image=image_th,
-                                            segments=segments_th,
-                                            sequence=sequence_th))
-    batch = Batch[torch.Tensor].from_examples([ex])
-
-    with torch.no_grad():
-        #segments = (torch.rand((300, 2, 2)) - 0.5)*15.0
-        [segments] = sample(model, batch.contexts, top_p=top_p, temp=temp)
-
-    return {'recovered': segments_list(segments_th, kind='recovered'),
-            'walls':     segments_list(segments, kind='predicted')}
+    return {'recovered': segments_list(visible, kind='recovered'),
+            'walls':     segments_list(walls, kind='predicted')}
 
 
 @app.route('/config.json')
@@ -124,10 +84,10 @@ def config_json() -> ResponseReturnValue:
                       'angleEnd': +np.pi}}
 
 
-def segments_list(segments: torch.Tensor, kind: str) -> list[dict]:
-    segments = 1000.0*segments
+def segments_list(segments: np.ndarray, kind: str) -> list[dict]:
+    segments = 1000.0*np.asarray(segments, dtype=np.float64)
     segments[..., 1] *= -1
-    segments_list = segments.cpu().numpy().tolist()
+    segments_list = segments.tolist()
     return [asdict(Segment.from_seq(row, kind=kind)) for row in segments_list]
 
 

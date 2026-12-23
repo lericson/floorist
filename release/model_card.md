@@ -93,6 +93,10 @@ exploration frontiers over non-predictive and dense (U-Net) baselines.
   title   = {Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans},
   author  = {Ericson, Ludvig and Jensfelt, Patric},
   journal = {IEEE Robotics and Automation Letters},
+  volume  = {9},
+  number  = {8},
+  pages   = {6832--6839},
   year    = {2024},
+  doi     = {10.1109/LRA.2024.3410164},
 }
 ```
