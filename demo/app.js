@@ -32,11 +32,16 @@ const modelReady = (async () => {
         const total = Object.values(sizes).reduce((a, [, t]) => a + t, 0);
         setStatus(`Loading model: ${(loaded/1e6).toFixed(0)}` + (total ? ` of ${(total/1e6).toFixed(0)} MB` : ' MB'));
     };
-    const source = (name) => fetchBytes(modelBase + name, (l, t) => { sizes[name] = [l, t]; progress(); });
+    const source = async (name) => {
+        const bytes = await fetchBytes(modelBase + name, (l, t) => { sizes[name] = [l, t]; progress(); });
+        // Creating the session also fetches onnxruntime's WebAssembly binary the first time.
+        setStatus(`Starting onnxruntime (${name})…`);
+        return bytes;
+    };
     ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
-    // ?ep=wasm or ?ep=webgpu picks the execution provider; WebGPU where available by default.
-    const providers = params.get('ep') ? [[params.get('ep')]]
-                    : ('gpu' in navigator) ? [['webgpu'], ['wasm']] : [['wasm']];
+    // ?ep=webgpu tries WebGPU. WebAssembly is the default: in headless Firefox
+    // it was 6x faster per token and loaded in seconds rather than minutes.
+    const providers = params.get('ep') === 'webgpu' ? [['webgpu'], ['wasm']] : [['wasm']];
     let lastError;
     for (const executionProviders of providers) {
         try {

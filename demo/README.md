@@ -5,7 +5,7 @@ plan with the arrow keys, and press Enter to predict the walls it has not seen.
 Everything runs in the browser, with no server: the LIDAR simulation and
 occupancy grid (as before), the wall segments visible in the grid, and the
 model, through [onnxruntime-web](https://onnxruntime.ai/docs/get-started/with-javascript/web.html)
-(WebGPU where available, else WebAssembly).
+(WebAssembly; `?ep=webgpu` tries WebGPU).
 
 ## Running it locally
 
@@ -48,6 +48,24 @@ Weights are stored as int8 with a scale per row by default (78 MB in all;
 onnxruntime turns the stored weights back into float32 when it loads the model.
 On 100 test samples (37,334 tokens) the test loss of the int8 and fp16 exports
 equals PyTorch's to four decimals (1.0472 bits/token).
+
+## Speed
+
+Headless Firefox 147 on an M1 Mac (`node test/e2e.mjs [wasm|webgpu]`):
+
+| Backend | Model load | Decoding |
+|---|---|---|
+| WebAssembly (default) | 6 s, once 214 s | 59–60 tokens/s (a typical prediction: 150–450 tokens, 3–8 s) |
+| WebGPU (`?ep=webgpu`) | 175 s | 9 tokens/s |
+
+WebGPU keeps the cross-attention keys and values and the self-attention cache on
+the GPU between steps; headless Firefox's WebGPU may still not be representative
+of a real browser. WebAssembly runs single-threaded unless the page is
+cross-origin isolated (COOP/COEP headers), which GitHub Pages cannot set. For
+comparison, onnxruntime-node on the CPU takes 9.6 ms per token. The slow load was the
+first session's creation, most likely fetching onnxruntime's WebAssembly binary
+from the CDN with an empty cache; serving `ort-wasm-*.wasm` next to the page
+would avoid that.
 
 The floor plans `50057022.svg` (test set) and `50052753.svg` (training set) are
 KTH floor plans. `pixi-sound.js` is MIT licensed (see its header).
