@@ -56,6 +56,11 @@ without arguments shows all options.
 | Floorist, 15×15 m | `--model=floorist` | TBD | TBD |
 | Floorist without window labels | `--model=floorist_nowindow` | TBD | TBD |
 
+Load them with `floorist.hub.from_pretrained('lericson/floorist')` (or
+`subfolder='nowindow'`), which downloads them from the Hugging Face Hub and
+returns the model and its config; `pip install -e '.[hub]'` first.
+`python -m floorist.hub` exports a trained `model.pt` in the same format.
+
 Measured with `python -m floorist.g2.evaluate` on the full released test set
 (9 plans, 50 paths each, 15,873 samples). The paper reports 1.13 and 1.17 bits
 on its own regeneration of the test buildings.

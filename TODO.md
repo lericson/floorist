@@ -127,19 +127,24 @@ are not part of the dataset.
 
 What the mixin requires of the code:
 
-- [ ] **The model must be constructible from plain kwargs.** `model_from_config()`
+- [x] Instead of the mixin, `floorist/hub.py` has `save_pretrained` and
+      `from_pretrained` (config.json with the resolved config, plus
+      model.safetensors; Hub repo id or directory, with subfolder).
+      `release/stage_model.sh` stages lericson/floorist; exported logits
+      are identical to `model.pt`'s.
+- [x] **The model must be constructible from plain kwargs.** `model_from_config()`
       now takes a `FlooristConfig` (`floorist/config.py`), which
       `config.to_dict()` and `config.from_dict()` turn into a plain dict and
       back. Still to do: a `PyTorchModelHubMixin` wrapper whose `__init__` takes
       that dict, so the mixin can serialise it to `config.json`.
-- [ ] Save weights as safetensors, not `model.pt` pickles. Drop non-trainable
+- [x] Save weights as safetensors, not `model.pt` pickles. Drop non-trainable
       constants (`mask`, `ind_i`, `ind_j`, `vertex_grid_inds*`) from the state dict
       by making them non-persistent buffers or computing them on the fly.
 - [ ] Remove the import-time self-tests (`_bitchroma_test`, `embed._selftest`) and
       module-level asserts. Move them to `tests/`.
 - [ ] Keep `load_state_dict` renaming only for loading old checkpoints. Convert
       the published checkpoint once.
-- [ ] Write a model card covering intended use, training data, resolution and
+- [x] (draft in `release/model_card.md`; fill in the test numbers) Write a model card covering intended use, training data, resolution and
       scale (121×121 grid over 15 m), the input format (bit-packed occupancy
       grid + segments) and limitations.
 - [ ] Provide a `predict(gridmap, segments) -> segments` function that hides

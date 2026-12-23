@@ -26,10 +26,19 @@ Learning from Floor Plans](https://lericson.se/papers/Ericson_2024_Floorist.pdf)
 
 ## Models
 
-| File | Config | Description |
+| Folder | Config | Description |
 |---|---|---|
-| TBD | `floorist` | The paper's main model: 15×15 m grids |
-| TBD | `floorist_nowindow` | The same, trained without window labels |
+| `/` | `floorist` | The paper's main model: 15×15 m grids, 77 M parameters |
+| `nowindow/` | `floorist_nowindow` | The same, trained without window labels |
+
+Each folder holds `config.json` (the full resolved config) and
+`model.safetensors`. With the code installed (`pip install
+'floorist[hub] @ git+https://github.com/lericson/floorist'`):
+
+```python
+from floorist.hub import from_pretrained
+model, cfg = from_pretrained('lericson/floorist')                         # or subfolder='nowindow'
+```
 
 ## Input and output
 

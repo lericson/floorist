@@ -30,16 +30,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+hub  = ["huggingface_hub", "safetensors"]
 web  = ["flask"]
-test = ["pytest"]
+test = ["pytest", "safetensors"]
 
 [project.urls]
 Homepage = "https://lericson.se/floorist/"
 Repository = "https://github.com/lericson/floorist"
 Paper = "https://lericson.se/papers/Ericson_2024_Floorist.pdf"
-
-[project.optional-dependencies]
-test = ["pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
