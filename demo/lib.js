@@ -6,6 +6,13 @@ export const modelBase = (() => {
     return base.endsWith('/') ? base : base + '/';
 })();
 
+// This page with ?map=FILE, keeping the other parameters.
+export function mapLink(file) {
+    const p = new URLSearchParams(location.search);
+    p.set('map', file);
+    return '?' + p.toString();
+}
+
 export async function loadConfig() {
     const resp = await fetch(modelBase + 'config.json');
     if (!resp.ok)
@@ -68,10 +75,6 @@ export async function loadWalls() {
     }
 
     const walls = linesToSegments(svgDoc.querySelectorAll('line.wall, line.liminal, line.window'));
-
-    //const wallsAndExtWindows = wallsAndWindows.filter((segment) => (segment.kind == 'wall') || isExternalWindow(wallsAndWindows, segment));
-
-    console.log('Found walls:', walls.length);
 
     return walls;
 }

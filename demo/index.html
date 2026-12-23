@@ -13,8 +13,11 @@
 
         body {
             display: flex;
+            flex-wrap: wrap;
             justify-content: center;
             align-items: center;
+            gap: 20px;
+            font-family: system-ui, sans-serif;
         }
 
         .instructions {
@@ -24,9 +27,11 @@
             padding: 20px;
         }
 
-        @media (max-width: 1200px) {
-            /*.instructions { display: none; }*/
-            body { display: block; }
+        /* Narrow screens: the canvas first, the text below it. */
+        @media (max-width: 1060px) {
+            body { align-items: flex-start; }
+            canvas { order: -1; }
+            .instructions { width: 640px; }
         }
 
         canvas {
@@ -84,17 +89,22 @@
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/8.1.0/pixi.js"></script>
     <script src="pixi-sound.js"></script>
+    <!-- The forms only hold controls; submitting one must not reload the page. -->
+    <script>document.addEventListener('submit', (e) => e.preventDefault(), true);</script>
     <script type="module" src="app.js"></script>
 
 </head>
 <body>
 <div class="instructions">
     <h1>Floorist Online Demo</h1>
+    <p>Floorist predicts the walls a robot has not seen yet, from what its
+    LIDAR has mapped so far. <a href="https://lericson.se/floorist/">Project
+    page</a> · <a href="https://github.com/lericson/floorist">code</a>.</p>
     <p>Move the robot around with the arrow keys. Generate a map for your
     current state by pressing Enter. The occupancy grid can be reset by
     pressing R. The immersive fullscreen mode can be entered by pressing F.</p>
     <p>The model runs in your browser; nothing is sent to a server.</p>
-    <p class="status">Loading model…</p>
+    <p class="status" role="status" aria-live="polite">Loading model…</p>
     <h2>Sampling Controls</h2>
     <form class="controls">
         <p>
@@ -124,8 +134,8 @@
     </form>
 
     <section class="maps">
-        <p><a href="?map=50057022.svg">Load map from test set (default)</a></p>
-        <p><a href="?map=50052753.svg">Load map from training set</a></p>
+        <p><a href="?map=50057022.svg" data-map="50057022.svg">Load map from test set (default)</a></p>
+        <p><a href="?map=50052753.svg" data-map="50052753.svg">Load map from training set</a></p>
     </section>
 
 </div>

@@ -12,6 +12,7 @@ const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
                '.wasm': 'application/wasm', '.json': 'application/json',
                '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.onnx': 'application/octet-stream'};
 const server = http.createServer((req, res) => {
+  if (process.env.LOG_REQUESTS) console.log(`[server] ${req.method} ${req.url}`);
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(file.endsWith('/') ? 200 : 404);
@@ -39,7 +40,10 @@ try {
   });
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.setViewport({width: 1100, height: 700});
-  await page.goto(url + (process.argv[2] ? `?ep=${process.argv[2]}` : ''));
+  // node test/e2e.mjs [wasm|webgpu]; QUERY=worker=0 adds parameters.
+  const query = new URLSearchParams(process.env.QUERY ?? '');
+  if (process.argv[2]) query.set('ep', process.argv[2]);
+  await page.goto(url + (query.size ? `?${query}` : ''));
   const status = () => page.$eval('.status', (e) => e.textContent);
   // Poll from here: a long waitForFunction is one protocol call over BiDi.
   async function waitStatus(re, timeout) {
@@ -54,16 +58,37 @@ try {
     throw new Error(`timed out waiting for ${re}`);
   }
   let t0 = Date.now();
-  if (/Could not/.test(await waitStatus(/Model loaded|Could not/, 600000)))
+  if (/Could not/.test(await waitStatus(/Model loaded|Could not/, Number(process.env.LOAD_TIMEOUT ?? 600)*1000)))
     throw new Error(await status());
   await page.focus('canvas');
   for (const key of ['ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft'])
     await page.keyboard.press(key);
+  const walls = () => page.evaluate(() => window.flooristWeb.numWalls());
   t0 = Date.now();
   await page.keyboard.press('Enter');
+  // Walls must appear while the prediction is still running.
+  await waitStatus(/Predicting: [1-9]\d* tokens/, 900000);
+  const midWalls = await walls();
+  await page.screenshot({path: path.join(root, 'test', 'e2e-streaming.png')});
   await waitStatus(/Predicted \d+ walls/, 900000);
+  const endWalls = await walls();
+  console.log(`walls drawn mid-prediction: ${midWalls}, at the end: ${endWalls}`);
+  if (!(0 < midWalls && midWalls < endWalls)) throw new Error('walls were not drawn while predicting');
   await page.screenshot({path: path.join(root, 'test', 'e2e.png')});
-  console.log('screenshot: test/e2e.png');
+  console.log('screenshots: test/e2e-streaming.png, test/e2e.png');
+
+  // MEMORY=N: N more rounds of moving and predicting, printing the browser's
+  // resident memory after each (to look for leaks).
+  for (let round = 0; round < Number(process.env.MEMORY ?? 0); round++) {
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) await page.keyboard.press(key);
+    await page.keyboard.press('Enter');
+    await new Promise((r) => setTimeout(r, 500));
+    while (await page.evaluate(() => window.flooristWeb.predicting())) await new Promise((r) => setTimeout(r, 500));
+    const {execSync} = await import('node:child_process');
+    const rss = execSync(`ps -o rss= -p $(pgrep -d, -f 'puppeteer_dev_firefox_profile' || echo 1)`).toString()
+      .trim().split(/\s+/).map(Number).reduce((a, b) => a + b, 0);
+    console.log(`round ${round + 1}: ${await status()}  Firefox RSS ${(rss/1024).toFixed(0)} MB`);
+  }
 } finally {
   await browser.close();
   server.close();

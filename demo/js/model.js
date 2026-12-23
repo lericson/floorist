@@ -107,7 +107,7 @@ export class FlooristModel {
   // floorist.g2.sample.sample does. greedy takes the most likely token
   // instead (for testing). onStep(tokens) is called after each token.
   async sample(cross, {topP: p = 0.8, temp = null, minNumSegments = 1, maxNumSegments = null,
-                       greedy = false, random = Math.random, onStep = null} = {}) {
+                       greedy = false, random = Math.random, onStep = null, yieldMs = 0} = {}) {
     const {ort, cfg} = this;
     const L = cfg.num_layers;
     const {tok_start: START, tok_stop: STOP} = cfg;
@@ -116,6 +116,7 @@ export class FlooristModel {
     let past = {};
     for (let l = 0; l < L; l++) past[`past_k_${l}`] = past[`past_v_${l}`] = empty;
     const tokens = [START];
+    let lastYield = performance.now();
     for (;;) {
       const t = tokens.length - 1, numSegs = Math.floor(t/2);
       if (maxNumSegments <= numSegs) break;
@@ -126,6 +127,8 @@ export class FlooristModel {
         feeds[`cross_k_${l}`] = cross[`cross_k_${l}`];
         feeds[`cross_v_${l}`] = cross[`cross_v_${l}`];
       }
+      // Models with mask_memory (flooral) mask the padded context positions.
+      if (cross.memory_bias) feeds.memory_bias = cross.memory_bias;
       const out = await this.decoder.run(feeds);
       for (const old of Object.values(past)) if (old !== empty) old.dispose?.();
       past = {};
@@ -139,7 +142,13 @@ export class FlooristModel {
       tokens.push(next);
       onStep?.(tokens);
       if (next === STOP) break;
+      // On a page's main thread, let the browser repaint every yieldMs.
+      if (yieldMs && yieldMs < performance.now() - lastYield) {
+        await new Promise((r) => setTimeout(r, 0));
+        lastYield = performance.now();
+      }
     }
+    for (const old of Object.values(past)) if (old !== empty) old.dispose?.();
     if (tokens[tokens.length - 1] !== STOP) tokens.push(STOP);
     return tokens;
   }
@@ -172,11 +181,19 @@ export class FlooristModel {
     return STOP;
   }
 
-  // Predicted walls for a gridmap: segments in metres.
-  async predict(gridmap, visible, options = {}) {
+  // Predicted walls for a gridmap: segments in metres. onSegment(segment) is
+  // called for each wall as soon as both of its endpoints are sampled.
+  async predict(gridmap, visible, {onSegment = null, onStep = null, ...options} = {}) {
+    const {tok_start: START, tok_stop: STOP} = this.cfg;
     const cross = await this.encode(gridmap, visible);
+    const step = (tokens) => {
+      const n = tokens.length - 1;
+      if (onSegment && n % 2 === 0 && tokens[n] !== STOP)
+        onSegment(decodeTokens([START, tokens[n - 1], tokens[n]], this.cfg)[0]);
+      onStep?.(tokens);
+    };
     try {
-      return decodeTokens(await this.sample(cross, options), this.cfg);
+      return decodeTokens(await this.sample(cross, {...options, onStep: step}), this.cfg);
     } finally {
       for (const tensor of Object.values(cross)) tensor.dispose?.();
     }

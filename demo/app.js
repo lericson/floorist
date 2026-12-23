@@ -1,8 +1,8 @@
 import {loadConfig, loadWalls, lengthenSegments, isExternalWindow,
         getMidpoint, getRayLineIntersection, getFirstRayLineIntersection,
-        getBbox, norm2, normSqr2, modelBase, fetchBytes, params} from './lib.js';
+        getBbox, modelBase, fetchBytes, params, mapLink} from './lib.js';
 import {visibleSegments} from './js/visible.js';
-import {FlooristModel, toWebSegments} from './js/model.js';
+import {toWebSegments} from './js/model.js';
 
 (async () =>
 {
@@ -33,62 +33,97 @@ async function onnxruntimeBase() {
     } catch (e) {}
     return `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
 }
-function loadScript(src) {
-    return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = () => reject(new Error(`could not load ${src}`));
-        document.head.appendChild(script);
-    });
-}
 
-// The model loads in the background; predictions wait for it.
+// The model runs behind js/runner.js's message interface; the page fetches its
+// files, to show progress, and hands them over.
 const status = document.querySelector('.status');
 function setStatus(text) { if (status) status.textContent = text; }
+const pending = new Map();  // id -> {resolve, reject, onWall, onProgress}
+let nextId = 0;
+function onReply(data) {
+    const job = pending.get(data.id);
+    if (!job) return;
+    if (data.type === 'wall') job.onWall?.(data.segment);
+    else if (data.type === 'progress') job.onProgress?.(data.tokens);
+    else if (data.type === 'stage') setStatus(`Starting onnxruntime: ${data.text}…`);
+    else if (data.type === 'error') { pending.delete(data.id); job.reject(new Error(data.message)); }
+    else { pending.delete(data.id); job.resolve(data); }
+}
+// The model runs in a Web Worker (js/worker.js), so the page stays responsive
+// while it decodes. If the worker fails to load the model within a minute, or
+// with ?worker=0, it runs on the page, yielding to the browser every 50 ms so
+// walls still appear as they are sampled.
+let send, worker = null;
+function runInWorker() {
+    worker = new Worker(new URL('./js/worker.js', import.meta.url), {type: 'module'});
+    worker.onmessage = ({data}) => onReply(data);
+    // A worker that fails to start fails every request.
+    worker.onerror = (e) => {
+        e.preventDefault?.();
+        const error = new Error(`model worker: ${e.message ?? 'failed to start'}`);
+        for (const job of pending.values()) job.reject(error);
+        pending.clear();
+    };
+    send = (message) => worker.postMessage(message);
+}
+async function runOnPage() {
+    worker?.terminate();
+    worker = null;
+    for (const job of pending.values()) job.reject(new Error('moved to the page'));
+    pending.clear();
+    const {createRunner} = await import('./js/runner.js');
+    const handle = createRunner(onReply, {yieldMs: 50});
+    send = (message) => handle(message);
+}
+function call(message, handlers = {}) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+        pending.set(id, {resolve, reject, ...handlers});
+        send({...message, id});
+    });
+}
+const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms/1000} s`)), ms));
+
 const modelReady = (async () => {
-    const sizes = {};
-    const progress = () => {
-        const loaded = Object.values(sizes).reduce((a, [l]) => a + l, 0);
-        const total = Object.values(sizes).reduce((a, [, t]) => a + t, 0);
-        setStatus(`Loading model: ${(loaded/1e6).toFixed(0)}` + (total ? ` of ${(total/1e6).toFixed(0)} MB` : ' MB'));
-    };
-    const source = async (name) => {
-        const bytes = await fetchBytes(modelBase + name, (l, t) => { sizes[name] = [l, t]; progress(); });
-        // Creating the session also fetches onnxruntime's WebAssembly binary the first time.
-        setStatus(`Starting onnxruntime (${name})…`);
-        return bytes;
-    };
-    // ?ep=webgpu tries WebGPU. WebAssembly is the default: in headless Firefox
-    // it was 6x faster per token and loaded in seconds rather than minutes.
-    const webgpu = params.get('ep') === 'webgpu';
-    const providers = webgpu ? [['webgpu'], ['wasm']] : [['wasm']];
-    setStatus('Loading onnxruntime…');
-    const ortBase = await onnxruntimeBase();
-    await loadScript(ortBase + (webgpu ? 'ort.all.min.js' : 'ort.wasm.min.js'));
-    ort.env.wasm.wasmPaths = ortBase;
-    let lastError;
-    for (const executionProviders of providers) {
-        try {
-            const t0 = performance.now();
-            const model = await FlooristModel.load(ort, config, source, {executionProviders});
-            console.log(`model loaded with ${executionProviders} in ${((performance.now() - t0)/1000).toFixed(1)} s`);
-            setStatus(`Model loaded (${executionProviders[0]}). Press Enter to predict walls.`);
-            return model;
-        } catch (e) {
-            console.warn('could not load the model with', executionProviders, e);
-            lastError = e;
+    try {
+        const sizes = {};
+        const progress = () => {
+            const loaded = Object.values(sizes).reduce((a, [l]) => a + l, 0);
+            const total = Object.values(sizes).reduce((a, [, t]) => a + t, 0);
+            setStatus(`Loading model: ${(loaded/1e6).toFixed(0)}` + (total ? ` of ${(total/1e6).toFixed(0)} MB` : ' MB'));
+        };
+        const names = ['encoder.onnx', 'decoder.onnx'];
+        const bytes = await Promise.all(names.map((name) =>
+            fetchBytes(modelBase + name, (l, t) => { sizes[name] = [l, t]; progress(); })));
+        setStatus('Starting onnxruntime…');
+        const files = Object.fromEntries(names.map((name, k) => [name, bytes[k]]));
+        const load = {type: 'load', ortBase: await onnxruntimeBase(), webgpu: params.get('ep') === 'webgpu', config, files};
+        let ep, where = 'in a worker';
+        if (params.get('worker') !== '0') {
+            runInWorker();
+            try {
+                ({ep} = await Promise.race([call(load), timeout(60000)]));
+            } catch (e) {
+                console.warn('could not load the model in a worker, loading it on the page:', e);
+            }
         }
+        if (!ep) {
+            await runOnPage();
+            where = 'on the page';
+            ({ep} = await call(load));
+        }
+        setStatus(`Model loaded (${ep}, ${where}). Press Enter to predict walls.`);
+    } catch (e) {
+        setStatus(`Could not load the model: ${e.message ?? e}`);
+        throw e;
     }
-    setStatus(`Could not load the model: ${lastError}`);
-    throw lastError;
 })();
+modelReady.catch(() => {});
 const stepSize = 3*H_per_s/H;
 
 const trueWalls = await loadWalls();
-lengthenSegments(trueWalls, 2.0);
-
 // Force walls to overlap by lengthening
+lengthenSegments(trueWalls, 2.0);
 
 // Figure out external windows
 trueWalls.forEach((segment) => {
@@ -107,14 +142,13 @@ trueWalls.push({start: aabb.max, end: {x: aabb.max.x, y: aabb.min.y}, kind: 'bbo
 trueWalls.push({start: aabb.max, end: {x: aabb.min.x, y: aabb.max.y}, kind: 'bbox'});
 
 const startPosition = getMidpoint(...trueWalls);
-console.log({startPosition});
 
 const UNKNOWN  = 0;
 const OCCUPIED = 1;
 const FREE     = 2;
 const WINDOW   = 3;
 
-const colors = {aliceblue: 0xF0F8FF, antiquewhite: 0xFAEBD7, aqua: 0x00FFFF, aquamarine: 0x7FFFD4, azure: 0xF0FFFF, beige: 0xF5F5DC, bisque: 0xFFE4C4, black: 0x000000, blanchedalmond: 0xFFEBCD, blue: 0x0000FF, blueviolet: 0x8A2BE2, brown: 0xA52A2A, burlywood: 0xDEB887, cadetblue: 0x5F9EA0, chartreuse: 0x7FFF00, chocolate: 0xD2691E, coral: 0xFF7F50, cornflowerblue: 0x6495ED, cornsilk: 0xFFF8DC, crimson: 0xDC143C, cyan: 0x00FFFF, darkblue: 0x00008B, darkcyan: 0x008B8B, darkgoldenrod: 0xB8860B, darkgray: 0xA9A9A9, darkgreen: 0x006400, darkgrey: 0xA9A9A9, darkkhaki: 0xBDB76B, darkmagenta: 0x8B008B, darkolivegreen: 0x556B2F, darkorange: 0xFF8C00, darkorchid: 0x9932CC, darkred: 0x8B0000, darksalmon: 0xE9967A, darkseagreen: 0x8FBC8F, darkslateblue: 0x483D8B, darkslategray: 0x2F4F4F, darkslategrey: 0x2F4F4F, darkturquoise: 0x00CED1, darkviolet: 0x9400D3, deeppink: 0xFF1493, deepskyblue: 0x00BFFF, dimgray: 0x696969, dimgrey: 0x696969, dodgerblue: 0x1E90FF, firebrick: 0xB22222, floralwhite: 0xFFFAF0, forestgreen: 0x228B22, fuchsia: 0xFF00FF, gainsboro: 0xDCDCDC, ghostwhite: 0xF8F8FF, gold: 0xFFD700, goldenrod: 0xDAA520, gray: 0x808080, green: 0x008000, greenyellow: 0xADFF2F, grey: 0x808080, honeydew: 0xF0FFF0, hotpink: 0xFF69B4, indianred: 0xCD5C5C, indigo: 0x4B0082, ivory: 0xFFFFF0, khaki: 0xF0E68C, lavender: 0xE6E6FA, lavenderblush: 0xFFF0F5, lawngreen: 0x7CFC00, lemonchiffon: 0xFFFACD, lightblue: 0xADD8E6, lightcoral: 0xF08080, lightcyan: 0xE0FFFF, lightgoldenrodyellow: 0xFAFAD2, lightgray: 0xD3D3D3, lightgreen: 0x90EE90, lightgrey: 0xD3D3D3, lightpink: 0xFFB6C1, lightsalmon: 0xFFA07A, lightseagreen: 0x20B2AA, lightskyblue: 0x87CEFA, lightslategray: 0x778899, lightslategrey: 0x778899, lightsteelblue: 0xB0C4DE, lightyellow: 0xFFFFE0, lime: 0x00FF00, limegreen: 0x32CD32, linen: 0xFAF0E6, magenta: 0xFF00FF, maroon: 0x800000, mediumaquamarine: 0x66CDAA, mediumblue: 0x0000CD, mediumorchid: 0xBA55D3, mediumpurple: 0x9370DB, mediumseagreen: 0x3CB371, mediumslateblue: 0x7B68EE, mediumspringgreen: 0x00FA9A, mediumturquoise: 0x48D1CC, mediumvioletred: 0xC71585, midnightblue: 0x191970, mintcream: 0xF5FFFA, mistyrose: 0xFFE4E1, moccasin: 0xFFE4B5, navajowhite: 0xFFDEAD, navy: 0x000080, oldlace: 0xFDF5E6, olive: 0x808000, olivedrab: 0x6B8E23, orange: 0xFFA500, orangered: 0xFF4500, orchid: 0xDA70D6, palegoldenrod: 0xEEE8AA, palegreen: 0x98FB98, paleturquoise: 0xAFEEEE, palevioletred: 0xDB7093, papayawhip: 0xFFEFD5, peachpuff: 0xFFDAB9, peru: 0xCD853F, pink: 0xFFC0CB, plum: 0xDDA0DD, powderblue: 0xB0E0E6, purple: 0x800080, rebeccapurple: 0x663399, red: 0xFF0000, rosybrown: 0xBC8F8F, royalblue: 0x4169E1, saddlebrown: 0x8B4513, salmon: 0xFA8072, sandybrown: 0xF4A460, seagreen: 0x2E8B57, seashell: 0xFFF5EE, sienna: 0xA0522D, silver: 0xC0C0C0, skyblue: 0x87CEEB, slateblue: 0x6A5ACD, slategray: 0x708090, slategrey: 0x708090, snow: 0xFFFAFA, springgreen: 0x00FF7F, steelblue: 0x4682B4, tan: 0xD2B48C, teal: 0x008080, thistle: 0xD8BFD8, tomato: 0xFF6347, turquoise: 0x40E0D0, violet: 0xEE82EE, wheat: 0xF5DEB3, white: 0xFFFFFF, whitesmoke: 0xF5F5F5, yellow: 0xFFFF00, yellowgreen: 0x9ACD32};
+const colors = {black: 0x000000, blue: 0x0000FF, cyan: 0x00FFFF, darkgray: 0xA9A9A9, gray: 0x808080, green: 0x008000, lime: 0x00FF00, magenta: 0xFF00FF, orange: 0xFFA500, purple: 0x800080, red: 0xFF0000, white: 0xFFFFFF};
 
 const labelColors = [colors.gray, colors.black, colors.white, colors.cyan];
 
@@ -133,8 +167,6 @@ screenToWorld.scale.set(stageSide / W_per_s, stageSide / H_per_s);
 app.stage.addChild(screenToWorld);
 
 const hud = new PIXI.Container();
-//const leftArrow = new PIXI.Text({text: 'Up', style: {fontSize: 80}});
-//leftArrow.scale.set(0.5);
 PIXI.Graphics.prototype.arrow = function(x, y, {stemLength, stemThick, hatLength, hatThick}) {
     this.moveTo(x, y);
     this.lineTo(x, y + stemThick/2);
@@ -192,8 +224,6 @@ generateButton.cursor = 'pointer';
 generateButton.on('pointerdown', () => { app.canvas.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); });
 hud.addChild(generateButton);
 
-//hud.x = stageSide/2 - (10 + arrowLength);
-//hud.y = stageSide/2 - (10 + arrowLength);
 app.stage.addChild(hud);
 
 const map = new PIXI.Container();
@@ -278,8 +308,6 @@ redrawWalls();
 // Global counter of number of changed tile labels
 var numChangedTiles = 0;
 
-const maxScanRenderDistanceSqr = Math.pow(norm2({x: W_per_s, y: H_per_s}) + lidar.range, 2);
-
 function getSelectedWalls() {
     const useTrueWalls = document.querySelector('input[name=use_true_walls]:checked')?.value === 'yes';
     return useTrueWalls ? trueWalls : predictedWalls;
@@ -287,15 +315,7 @@ function getSelectedWalls() {
 
 function castRays(position) {
 
-    scans.forEach((scan) => { scan.dSqr = normSqr2(scan.position, position); });
-
-    let nearestScan = scans.reduce((prev, scan) => {
-        return scan.dSqr < prev.dSqr ? scan : prev;
-    }, {dSqr: Infinity});
-
     const occlusions = getSelectedWalls().filter(({kind}) => (kind != 'window'));
-
-    console.log(`${occlusions.length} occlusions`);
 
     const scan = {
         position: {...position},
@@ -315,8 +335,6 @@ function castRays(position) {
             return {point, label};
         }),
     };
-
-    //const nearestScans = scans.filter(({dSqr}) => dSqr < maxScanRenderDistanceSqr);
 
     scans.push(scan);
 
@@ -464,8 +482,6 @@ function markTilesByPathTrace({start, end}, label) {
             r = rvert;
             c = cvert;
         } else {
-            //console.log(rhorz, chorz, thorz, dr);
-            //console.log(rvert, cvert, tvert);
             break
         }
 
@@ -477,50 +493,7 @@ function markTilesByPathTrace({start, end}, label) {
 
 }
 
-function tilesToString() {
-    //const glyphs = ' ▘▝▀▖▌▛▗▚▐▄▙▟█';
-    let result = 'TILE MAP\n';
-    for (let i = 0; i < H; i++) {
-        for (let j = 0; j < W; j++) {
-            const tile = grid[W*i + j];
-            result += '*@ W'[tile.label]; // + ' ';
-        }
-        result += '\n';
-    }
-    return result;
-}
-
-function postJson(path, obj, options) {
-    options = (options === undefined) ? {} : options;
-    return fetch(path, {
-        method: 'POST',
-        body: JSON.stringify(obj),
-        ...options,
-        headers: {'Content-Type': 'application/json', ...options.headers},
-    });
-}
-
-function getFormActionURL(form) {
-    let baseURL = form.action || window.location.pathname;
-    let queryString = [];
-
-    if (form.method.toLowerCase() === 'get') {
-        for (const element of form.elements) {
-            if (element.name && element.value) {
-                queryString.push(`${encodeURIComponent(element.name)}=${encodeURIComponent(element.value)}`);
-            }
-        }
-    }
-
-    if (queryString.length > 0) {
-        baseURL += '?' + queryString.join('&');
-    }
-
-    return baseURL;
-}
-
-// Tile labels to floorist.lisa.occupancy_grid.OccupancyGrid codes, as
-// web.py's symbols do for tilesToString().
+// Tile labels to floorist.lisa.occupancy_grid.OccupancyGrid codes.
 const labelCodes = [0, 2, 1, 6];
 
 function gridmapCodes() {
@@ -530,83 +503,75 @@ function gridmapCodes() {
     return g;
 }
 
-// What web.py's /generate.json returned, computed here.
-async function predictWalls(model) {
-    const gridmap = gridmapCodes();
-    const visible = visibleSegments(gridmap, model.cfg);
-    const clip = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-    const topP = clip(Number(controls.elements.top_p.value), 0.0, 1.0);
-    const temp = clip(Number(controls.elements.temp.value), 1e-4, 100.0);
-    let steps = 0;
-    const t0 = performance.now();
-    const rate = () => `${(steps/((performance.now() - t0)/1000)).toFixed(1)} tokens/s`;
-    const walls = await model.predict(gridmap, visible, {
-        topP, temp, onStep: () => { if (++steps % 20 == 0) setStatus(`Predicting: ${steps} tokens, ${rate()}`); }});
-    setStatus(`Predicted ${walls.length} walls (${steps} tokens, ${rate()}).`);
-    return {recovered: toWebSegments(visible, 'recovered'),
-            walls: toWebSegments(walls, 'predicted')};
-}
-
-var completionSem = 1;
-var predictedWalls = [];
-
+// Predict walls around the robot, drawing each as soon as it is sampled.
 async function doCompletion() {
 
     if (!drawCompl.enabled)
-        return
+        return;
 
-    if (completionSem < 1) {
-        alert('You have already sent a completion request, please wait for it to finish before you send another.');
+    if (predicting) {
+        setStatus('Already predicting; wait for it to finish.');
         return;
     }
 
-    const x = robot.position.x;
-    const y = robot.position.y;
+    const {x, y} = robot.position;
+    const g = drawCompl.graphics;
+    const draw = (walls) => {
+        lengthenSegments(walls, 2.0);
+        for (const wall of walls) {
+            wall.start.x += x; wall.start.y += y;
+            wall.end.x += x; wall.end.y += y;
+            g.moveTo(wall.start.x, wall.start.y);
+            g.lineTo(wall.end.x, wall.end.y);
+            g.stroke({color: wallColors[wall.kind], ...drawCompl.walls.strokeStyle});
+        }
+        predictedWalls.push(...walls);
+    };
 
-    completionSem--;
+    predicting = true;
     const inputs = controls.querySelectorAll('input');
     for (const input of inputs)
         input.setAttribute('disabled', '');
 
     try {
-
-        const g = drawCompl.graphics;
-
         g.clear();
         g.circle(x, y, drawCompl.circle.radius);
         g.fill(drawCompl.circle.fillStyle);
+        predictedWalls = [];
 
-        const model = await modelReady;
-        console.time('generate');
-        const data = await predictWalls(model);
-        console.timeEnd('generate');
+        await modelReady;
+        const gridmap = gridmapCodes();
+        const visible = visibleSegments(gridmap, config.model);
+        const maxVisible = config.model.max_num_context_segments;
+        // The model takes at most maxVisible visible walls; they are sorted
+        // nearest first, so the farthest are left out.
+        const note = (maxVisible < visible.length) ? ` (using the nearest ${maxVisible} of ${visible.length} visible walls)` : '';
+        draw(toWebSegments(visible, 'recovered'));
 
-        let receivedWalls = [...data.walls, ...data.recovered];
-
-        console.log(`Received ${receivedWalls.length} walls`);
-
-        lengthenSegments(receivedWalls, 2.0);
-        receivedWalls.forEach((wall) => {
-            wall.start.x += x; wall.start.y += y;
-            wall.end.x += x; wall.end.y += y;
-        });
-
-        //predictedWalls = [...predictedWalls, ...receivedWalls];
-        predictedWalls = receivedWalls;
-
-        predictedWalls.forEach((wall) => {
-            g.moveTo(wall.start.x, wall.start.y);
-            g.lineTo(wall.end.x,   wall.end.y);
-            g.stroke({color: wallColors[wall.kind], ...drawCompl.walls.strokeStyle});
-        });
-
+        const clip = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+        const options = {topP: clip(Number(controls.elements.top_p.value), 0.0, 1.0),
+                         temp: clip(Number(controls.elements.temp.value), 1e-4, 100.0)};
+        const t0 = performance.now();
+        const rate = (n) => `${(n/((performance.now() - t0)/1000)).toFixed(1)} tokens/s`;
+        setStatus('Predicting…' + note);
+        const {walls, tokens} = await call(
+            {type: 'predict', gridmap, visible, options},
+            {onWall: (segment) => draw(toWebSegments([segment], 'predicted')),
+             onProgress: (n) => setStatus(`Predicting: ${n} tokens, ${rate(n)}` + note)});
+        setStatus(`Predicted ${walls} walls (${tokens} tokens, ${rate(tokens)}).` + note);
+    } catch (e) {
+        setStatus(`Prediction failed: ${e.message ?? e}`);
+        throw e;
     } finally {
-        completionSem++;
+        predicting = false;
         for (const input of inputs)
             input.removeAttribute('disabled');
     }
 
 }
+
+let predicting = false;
+var predictedWalls = [];
 
 document.addEventListener('fullscreenchange', () => {
     let s;
@@ -634,10 +599,9 @@ app.canvas.addEventListener('keydown', (e) => {
         case "h": case "ArrowLeft":  dX = -1; break;
         case "l": case "ArrowRight": dX = +1; break;
         case "Enter": doCompletion(); break;
-        //case "m": walls.push({start: {x: x - 10, y}, end: {x: x + 10, y}, kind: 'wall'}); break;
         case "r": scans.length = 0; break;
         case "f": app.canvas.requestFullscreen(); break;
-        default: console.log('ignored keystroke', keyName, e); return;
+        default: return;
     }
 
     e.preventDefault();
@@ -650,7 +614,6 @@ app.canvas.addEventListener('keydown', (e) => {
         if (range < robot.stepSize) {
             if (!PIXI.sound.isPlaying('bonk'))
                 PIXI.sound.play('bonk');
-            console.warn('bonk');
             return;
         }
 
@@ -685,7 +648,17 @@ controls.addEventListener('change', (ev) => {
 
 controls.dispatchEvent(new Event('change'));
 
+// After using a control, give the keys back to the robot.
+for (const form of document.querySelectorAll('form'))
+    form.addEventListener('change', () => app.canvas.focus());
+
+// Map links keep the other parameters (?model=, ?ep=).
+for (const a of document.querySelectorAll('a[data-map]'))
+    a.href = mapLink(a.dataset.map);
+
 app.canvas.setAttribute('tabindex', '0');
+app.canvas.setAttribute('role', 'application');
+app.canvas.setAttribute('aria-label', 'Robot in a floor plan. Arrow keys move the robot, Enter predicts walls.');
 app.canvas.focus();
 app.canvas.addEventListener('click', () => app.canvas.focus());
 
@@ -700,6 +673,6 @@ document.addEventListener('keydown', (ev) => {
     }
 });
 
-window.flooristWeb = {app, grid, lidar}
+window.flooristWeb = {app, grid, lidar, numWalls: () => predictedWalls.length, predicting: () => predicting};
 
 })();

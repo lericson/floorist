@@ -2,3 +2,4 @@ node_modules/
 model/
 test/e2e.png
 vendor/
+test/e2e-streaming.png

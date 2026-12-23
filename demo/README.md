@@ -23,13 +23,21 @@ jsdelivr in China.
 
 The page loads the model from `./model/` by default; `?model=URL` loads it from
 elsewhere, such as `?model=https://huggingface.co/lericson/floorist/resolve/main/onnx/`
-once the export is uploaded there. `?map=FILE.svg` picks the floor plan.
+once the export is uploaded there. `?map=FILE.svg` picks the floor plan, and
+`?ep=webgpu` tries WebGPU, and `?worker=0` runs the model on the page instead
+of in a Web Worker.
 
 ## Files
 
 - `index.html`, `app.js`, `lib.js`: the demo page, from the old `floorist/g2/static`
   (`index.html`, `appnew.js`, `lib.js`), with the server request replaced by
-  in-browser prediction and a loading indicator.
+  in-browser prediction. The page draws each predicted wall as soon as both of
+  its endpoints are sampled.
+- `js/runner.js`: the model behind a message interface (load, predict;
+  replies stream each wall). `js/worker.js` runs it in a Web Worker, so the page
+  stays responsive while it decodes. If the worker fails to load the model
+  within a minute, or with `?worker=0`, it runs on the page instead, yielding to
+  the browser every 50 ms so walls still appear as they are sampled.
 - `js/visible.js`: `floorist.predict.visible_segments` in JavaScript: marching
   squares, `dedupe`, `split_along` and the distance ordering, including numpy's
   argsort, so the segments and their order are exactly Python's.
@@ -41,7 +49,11 @@ once the export is uploaded there. `?map=FILE.svg` picks the floor plan.
   (`golden_visible.json`) and the whole JS pipeline, with greedy decoding in
   onnxruntime-node, against PyTorch's greedy tokens (`golden_greedy.json`).
   `tools/` makes the golden files and compares an export with PyTorch
-  (`verify_onnx.py`).
+  (`verify_onnx.py`). `node test/e2e.mjs [wasm|webgpu]` drives headless
+  Firefox (puppeteer-core) through loading, moving and predicting, checks
+  that walls appear while the prediction runs, and saves screenshots;
+  `MEMORY=N` adds N rounds of moving and predicting, printing the browser's
+  memory after each.
 
 ## The ONNX export
 
@@ -70,9 +82,13 @@ the GPU between steps; headless Firefox's WebGPU may still not be representative
 of a real browser. WebAssembly runs single-threaded unless the page is
 cross-origin isolated (COOP/COEP headers), which GitHub Pages cannot set. For
 comparison, onnxruntime-node on the CPU takes 9.6 ms per token. The slow load was the
-first session's creation, most likely fetching onnxruntime's WebAssembly binary
-from the CDN with an empty cache; serving `ort-wasm-*.wasm` next to the page
-would avoid that.
+first session's creation fetching onnxruntime's WebAssembly binary from the CDN
+with an empty cache; `tools/fetch_ort.sh` puts it next to the page.
 
-The floor plans `50057022.svg` (test set) and `50052753.svg` (training set) are
-KTH floor plans. `pixi-sound.js` is MIT licensed (see its header).
+## Third-party files
+
+- `50057022.svg` (test set) and `50052753.svg` (training set): KTH floor plans
+  (Aydemir et al., 2012), redistributed as part of the KTH floor plan dataset.
+- `pixi-sound.js`: @pixi/sound v6.0.0, MIT licensed (see its header).
+- Loaded from CDNs, pinned: pixi.js 8.1.0 (cdnjs, MIT) and onnxruntime-web
+  1.31.1 (jsdelivr, MIT) unless `vendor/onnxruntime-web/` exists.

@@ -15,7 +15,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 curl -fL --progress-bar -o "$tmp/ort.tgz" "$registry/onnxruntime-web/-/onnxruntime-web-$version.tgz"
 tar xzf "$tmp/ort.tgz" -C "$tmp"
 mkdir -p "$out"
-cp "$tmp"/package/dist/{ort.wasm.min.js,ort.all.min.js} "$tmp"/package/dist/ort-wasm-simd-threaded*.{mjs,wasm} \
+cp "$tmp"/package/dist/{ort.wasm.min.mjs,ort.all.min.mjs} "$tmp"/package/dist/ort-wasm-simd-threaded*.{mjs,wasm} \
    "$out/"
 ls "$tmp"/package/LICENSE* > /dev/null 2>&1 && cp "$tmp"/package/LICENSE* "$out/"
 echo "$version" > "$out/VERSION"
