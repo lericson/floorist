@@ -47,8 +47,11 @@ scripts are in `runs/analysis/` (not versioned).
 
 ### Where the loss goes
 
-On 600 samples of a held-out test plan (A0043004/0510035341), pretrained
-base model, 1.16 bits/token overall:
+On 600 samples of A0043004/0510035341, pretrained base model, 1.16
+bits/token overall. Caveat (found 2026-12-23): this plan is not fully held
+out for the pretrained model; part of it was in its training set (see
+`TODO.md`). The per-layer ablation below uses the same plan. Flooral never
+trained on it.
 
 | Tokens | Loss (bits/token) |
 |---|---|

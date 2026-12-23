@@ -18,15 +18,20 @@ Research findings and the experiment plan are in `RESEARCH.md`.
   on MPS runs at ~1.4 s/step (batch 6, paper config).
 - `lisa --seed` (default 0 in `make_dataset.sh`) makes generation reproducible;
   paths still differ from the original 2023 run, which was unseeded.
-- Ship the train and test split as explicit lists, split by building
-  (`test_dirpaths.txt` holds plans from A0043001, A0043002 and A0043004).
-  `exp_*/experiment` currently trains on every plan directory.
+- The split is in `splits/train.txt` and `splits/test.txt` (test: the 9 plans
+  of A0043001 and A0043002, as in `test_dirpaths.txt`). In 2023, training
+  did not read that list: validation was the first 2.5 % of examples in file
+  order (`loader.split`), which is those 9 plans plus the first part of
+  A0043004/0510035341, whose other part was trained on. Table I used the 9
+  clean plans; Table II's loss is the training log's validation loss, so it
+  includes part of 0510035341.
+- The released test set is generated from published robot paths
+  (`splits/test_paths/`, 50 per plan, 15,873 samples), with
+  `make_dataset.sh --plans=splits/test.txt --paths=splits/test_paths`.
 - Datasets are Arrow IPC files, one per floor plan (`floorist/dataset.py`).
   `make_dataset.sh` writes them directly. Old stackarrs directories (such as
   `tiny_dataset`) convert with `python -m floorist.dataset convert DIR... -o OUT`,
   keeping their segments. The split lists should name `.arrow` files.
-  `exp_*/experiment` globs `dataset_15x15_121x121_andy/*`, which works for a
-  directory of `.arrow` files too (sidecar directories are skipped).
 
 ## Experiments and paper results
 
@@ -81,20 +86,18 @@ train/test split by building.
 ## Before publishing on GitHub
 
 - [x] License: MIT (`LICENSE`), for the code and the weights.
-- [ ] Fix `pyproject.toml`: the homepage URL and the authors. (Subpackages and
-      `matplotlib` are done; `numba` is pinned below 0.60.)
+- [x] `pyproject.toml`: URLs, description, extras.
 - [ ] The KTH floor plans may be redistributed. Publish the generated dataset
       on the Hugging Face Hub (see below), with the KTH citation, and still
       document `make_dataset.sh`.
-- [ ] Remove hard-coded paths: `/ds/kth_floorplans/...` in `exp_*/experiment`,
-      `../../env/bin/python3`, `select_gpu.sh` (cluster specific).
-- [ ] `exp_*/run` makes git tags on every run. Keep it, but document it.
-- [ ] Add a citation (BibTeX) and a link to the paper in the README.
+- [x] `exp_*` scripts and `select_gpu.sh` replaced by config sections (README table).
+- [x] README: install, data, training, evaluation, citation. Check the BibTeX
+      (volume, pages, DOI) against the published RA-L version.
+- [ ] Fill in the README's pretrained-model table from `runs/baseline/`.
 - [ ] Add a minimal "train on a tiny dataset" path and a CI smoke test.
-- [ ] Decide on `floorist/cnn` (dense-prediction baseline). The `setr` encoder
-      option refers to third-party SETR code that was deliberately left out
-      (its license is unknown). Remove that branch or vendor SETR with its license.
-- [ ] `floorist/g2/static` uses pixi-sound. Check its license, or drop `web.py`.
+- [x] `floorist/cnn` kept (U-Net baseline); SETR option removed.
+- [ ] `floorist/g2/static`: pixi-sound v6 is MIT (include its notice);
+      find out where `bonk.mp3` comes from.
 
 ## Hugging Face
 
