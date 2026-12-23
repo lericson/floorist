@@ -1,4 +1,3 @@
-import numpy as np
 from typing import SupportsFloat
 
 
@@ -54,7 +53,3 @@ class EMA(TS):
 
     def _new(self, y):
         return super()._new(y=y, alpha=self.alpha)
-
-
-assert np.allclose(list(map(float, map(EMA(0.0, alpha=1.0), np.arange(10)))), 0*np.arange(10))
-assert np.allclose(list(map(float, map(EMA(0.0, alpha=0.0), np.arange(10)))), 1*np.arange(10))

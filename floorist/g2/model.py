@@ -109,17 +109,6 @@ class BitChromatization(nn.Module):
         return mask
 
 
-@(lambda f: f())
-def _bitchroma_test() -> None:
-    bc = BitChromatization(nbits=3)
-    im = torch.ByteTensor([[1, 2], [3, 4]])
-    ch = bc(im[None])[0]
-    assert ch[:, 0, 0].tolist() == [1.0, 0.0, 0.0]
-    assert ch[:, 0, 1].tolist() == [0.0, 1.0, 0.0]
-    assert ch[:, 1, 0].tolist() == [1.0, 1.0, 0.0]
-    assert ch[:, 1, 1].tolist() == [0.0, 0.0, 1.0]
-
-
 class ViTEncoder(nn.Module):
     def __init__(self, *, image_size, channels, patch_size=4, embed_dim=1024,
                  num_layers=12, num_heads=12, hidden_dim=3072,

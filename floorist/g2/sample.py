@@ -29,15 +29,6 @@ def top_p_logits(logits: torch.Tensor, top_p: float) -> torch.Tensor:
     return logits
 
 
-assert torch.all(top_p_logits(torch.tensor([[100.0, -100.0, -100.0]]), 0.9) == torch.tensor([[100.0, -torch.inf, -torch.inf]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0, -10.0, -10.0]]), 0.0) == torch.tensor([[-10.0, -torch.inf, -torch.inf]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0, -10.0, -10.0]]), 1.0) == torch.tensor([[-10.0, -10.0, -10.0]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0, -10.0, -10.0]]), 0.9) == torch.tensor([[-10.0, -10.0, -10.0]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0, -10.0, 1.0]]), 0.9) == torch.tensor([[-torch.inf, -torch.inf, 1.0]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0, -10.0, 1.0]]), 0.0) == torch.tensor([[-torch.inf, -torch.inf, 1.0]]))
-assert torch.all(top_p_logits(torch.tensor([[-10.0,  1.0, 1.0]]), 0.6) == torch.tensor([[-torch.inf, 1.0, 1.0]]))
-
-
 @stats.measure_func
 def sample(model, contexts, *, segment_sets=None, min_num_segments=1,
            max_num_segments=None, top_p=0.8, temp=None):

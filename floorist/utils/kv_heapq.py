@@ -1,4 +1,3 @@
-import random
 import numpy as np
 import numba as nb  # type: ignore
 
@@ -103,27 +102,3 @@ class KVHeapQ:
         self.vals[i] = value
         self.length = i + 1
         return self._siftdown(0, i)
-
-
-# POST - Power-On Self-Test
-@(lambda f: f())
-def _post():
-    numbers = [int(100*random.random()) for i in range(100)]
-    qv, qij = np.empty((0,)), np.empty((0, 2), dtype=np.int64)
-    h = KVHeapQ(qv, qij)
-    for step, n in enumerate(numbers):
-        #print()
-        #print(step, n)
-        h.push(n, np.r_[n, n])
-        for v, (i, j) in zip(h.keys[:h.length], h.vals[:h.length]):
-            #print(v, i, j)
-            assert v == i == j, (v, i, j)
-
-    sortnum = []
-    while 0 < len(h):
-        v, (i, j) = h.pop()
-        #print(v, i, j)
-        assert v == i == j, (v, i, j)
-        sortnum.append(v)
-
-    assert sorted(numbers) == sortnum

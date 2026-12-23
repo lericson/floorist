@@ -419,14 +419,6 @@ def points_inside(points, polygon, *, include_boundary=True, boundary_tol=1e-2):
     return path.contains_points(points, radius=radius)
 
 
-@(lambda f: f())
-def _test():
-    box_verts = np.array([[-1.0, -1.0], [-1.0, +1.0], [+1.0, -1.0], [+1.0, +1.0]])
-    box_poly = box_verts[[0, 1, 3, 2, 0]]
-    points = np.array([(0.5, 0.5), (0.0, 0.0)])
-    assert np.all(points_inside(points, box_poly))
-
-
 def find_outlines(segs, *, max_gap=1.5):
 
     # Want walls to only have breaks where necessary.

@@ -46,9 +46,6 @@ def chunked(itable, n):
         yield chunk
 
 
-assert list(chunked('abc', 2)) == [('a', 'b'), ('c',)]
-
-
 def prefetch(it: Iterator[R], maxsize: int = 5) -> Iterator[R]:
     from queue import Queue, Empty
     from threading import Thread
@@ -80,12 +77,6 @@ def prefetch(it: Iterator[R], maxsize: int = 5) -> Iterator[R]:
     t = Thread(target=producer, daemon=True)
     t.start()
     yield from consumer()
-
-
-@(lambda f: f() or f)
-def _selftest_prefetch() -> None:
-    assert list(prefetch(iter(x := []))) == list(x)
-    assert list(prefetch(iter(x := range(7*3)))) == list(x)
 
 
 @njit

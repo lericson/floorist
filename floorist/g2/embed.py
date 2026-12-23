@@ -22,10 +22,6 @@ def flatinds(arr, shape):
     return out
 
 
-assert (inds := flatinds(torch.tensor([[3, 5], [3, 0]]), (10, 10)).tolist()) == [35, 30], inds
-assert (inds := flatinds(torch.tensor([[[3, 5], [3, 0]]]), (10, 10)).tolist()) == [[35, 30]], inds
-
-
 TOK_STOP = 0
 TOK_START = 1
 NUM_CODE_TOKENS = 2
@@ -387,71 +383,3 @@ class SegmentsEmbedding(nn.Module):
         self.max_num_tokens    = self.embed.max_num_tokens
 
         self.max_num_segments  = max_num_segments
-
-
-@(lambda f: f())
-def _selftest():
-    import numpy as np
-    print = lambda *a: None
-    E = 16
-    N = 100
-    S = 2.0
-    V = 4
-    emb = SegmentsEmbedding(torch.tensor([S, S]), (V, V), N, E)
-    qe = np.array([[0, 0], [1, 1], [2, 2], [3, 3]])
-    ke = np.array([[-3*S/8, -3*S/8],
-                   [-1*S/8, -1*S/8],
-                   [ 1*S/8,  1*S/8],
-                   [ 3*S/8,  3*S/8]])
-    #S = S + S/V
-    #ke = [[-S/2*(V - 1)/V, -S/2*(V - 1)/V],
-    #      [ S/2*(V - 1)/V,  S/2*(V - 1)/V]]
-    #      fro
-    print()
-    print(qe)
-    print(ke)
-    assert np.allclose((ko := emb.dequantize(torch.tensor(qe))), ke), (ko, ke)
-    assert (qo := emb.quantize(torch.tensor(ke))).tolist() == qe.tolist(), (qo.tolist(), qe.tolist())
-
-    print()
-    qe = np.array([[0, 1], [3, 2]])
-    ke = np.array([[-2.8*S/6, -0.8*S/6],
-                   [ 2.8*S/6,  0.8*S/6]])
-    print(ke)
-    assert (qo := emb.quantize(torch.tensor(ke))).tolist() == qe.tolist(), (qo.tolist(), qe.tolist())
-
-    S = 2.0
-    V = 200
-    emb = SegmentsEmbedding(torch.tensor([S+S/V, S+S/V]), (V, V), N, E)
-    x = 1.0
-    z = torch.tensor([[[-x, -x], [x, x]]])
-    assert (qo := emb.quantize(z)).tolist() == (qe := [[[0, 0], [199, 199]]]), (qo.tolist(), qe)
-    assert (so := emb.sequence(qo)).tolist() == (se := [1, 2, 200*199 + 199 + 2, 0]), (so.tolist(), se)
-    assert (do := emb.decode(so, dequantize=False)).tolist() == (de := qo.tolist()), (do.tolist(), de)
-    ko = emb.dequantize(do)
-    print(do)
-    print(ko)
-    assert (qo := emb.quantize(ko)).tolist() == (qe := [[[0, 0], [199, 199]]]), (qo.tolist(), qe)
-    assert torch.all((ko := emb.dequantize(qo)) - (ke := z) < 1e-3), (ko.tolist(), ke.tolist())
-    def vertpairs(seq):
-        return [{tuple(v0), tuple(v1)} for v0, v1 in seq.tolist()]
-    x = 1.0
-    z = torch.tensor([[[0.0, 0.0], [x, x]],
-                      [[x/2, x/2], [0.0, 0.0]],
-                      [[-x/2, -x/2], [x/2, x/2]],
-                      [[x, x], [0.0, 0.0]]])
-    qe = [{(100, 100), (199, 199)},
-          {(149, 149), (100, 100)},
-          {( 50,  50), (149, 149)},
-          {(199, 199), (100, 100)}]
-    se = [1,
-          V*100+100+2, V*199+199+2,
-          V*149+149+2, V*100+100+2,
-          V* 50+ 50+2, V*149+149+2,
-          V*199+199+2, V*100+100+2,
-          0]
-    assert vertpairs(qo := emb.quantize(z)) == qe, f'mismatch.\nobserved: {vertpairs(qo)}\nexpected: {qe}'
-    assert (so := emb.sequence(qo)).tolist() == se, f'mismatch.\nobserved: {so.tolist()}\nexpected: {se}'
-    assert vertpairs(do := emb.decode(so, dequantize=False)) == (de := vertpairs(qo)), (do.tolist(), de)
-    assert (diffmax := torch.amax(diff := torch.abs((ko := emb.dequantize(do)) - (ke := z)))) < 0.01, (ko, ke, diff, diffmax)
-del _selftest

@@ -16,7 +16,8 @@ def tqdm(it, *a, **kw):
 
 
 _cpu_count = os.cpu_count()
-assert _cpu_count is not None
+if _cpu_count is None:
+    raise RuntimeError('cannot determine the number of CPUs')
 default_max_workers = _cpu_count*3//4 + 1
 
 

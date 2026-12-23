@@ -322,14 +322,6 @@ def subdivide_segments(polylines: Sequence[PolyLine], *, max_length: float,
         n = max(2, int(d / max_length - eps) + 2)
         yield np.linspace(a, b, n, dtype=a.dtype)
 
-segs = np.array([[[0.0, 0.0], [0.0, 9.0]]])
-assert subdivide_segments(segs, max_length=20.0)[0].tolist() == segs[0].tolist()
-assert subdivide_segments(segs, max_length=10.0)[0].tolist() == segs[0].tolist()
-assert subdivide_segments(segs, max_length=9.0)[0].tolist() == segs[0].tolist()
-assert subdivide_segments(segs, max_length=5.0)[0][:, 1].tolist() == [0.0, 4.5, 9.0]
-assert subdivide_segments(segs, max_length=8.0)[0][:, 1].tolist() == [0.0, 4.5, 9.0]
-del segs
-
 
 def unit_grid(n):
     xs = np.linspace(-1, 1, n, endpoint=True)

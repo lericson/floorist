@@ -287,54 +287,6 @@ def dedupe(polylines, *, dtype=None):
     return segs
 
 
-@(lambda f: f())
-def _selftest():
-
-    def array_eq(a, b):
-        return a.shape == b.shape and np.all(a == b)
-
-    inp = split_segments([[[-3.0,  0.0], [3.0, 0.0]],
-                          [[ 3.0, -3.0], [3.0, 0.0]],
-                          [[ 3.0,  0.0], [3.0, 3.0]]])
-    ref = split_segments([[[-3.0,  0.0], [3.0, 0.0]],
-                          [[ 3.0, -3.0], [3.0, 3.0]]])
-    #out = _expand_exhaustive(inp, expand=_expand_overlapping_broadcasting)
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = np.array([[[0., 0.], [4., 0.]]]) + 1
-    ref = np.array([[[0., 0.], [4., 0.]]]) + 1
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = np.array([[[0., 0.], [4., 0.]],
-                    [[3., 0.], [0., 0.]]])
-    ref = np.array([[[0., 0.], [4., 0.]]])
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = np.array([[[-4., -4.], [-2., -2.]],
-                    [[+2., +2.], [+4., +4.]]])
-    ref = np.array([[[-4., -4.], [-2., -2.]],
-                    [[+2., +2.], [+4., +4.]]])
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = np.array([[[-4., -4.], [+4., +4.]],
-                    [[-2., -2.], [-4., -4.]]])
-    ref = np.array([[[-4., -4.], [+4., +4.]]])
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = np.array([[[-1., -1.], [+1., +1.]],
-                    [[-2., -2.], [+2., +2.]],
-                    [[+2., +2.], [+4., +4.]],
-                    [[-2., -2.], [-4., -4.]]])
-    ref = np.array([[[-4., -4.], [+4., +4.]]])
-    out = _expand_exhaustive(inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-
 if __name__ == "__main__":
 
     methods = {'broadcast': _expand_overlapping_broadcasting,

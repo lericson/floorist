@@ -257,29 +257,6 @@ def _split_intersection_impl_list(segs, along):
     return out_arr
 
 
-@(lambda f: f())
-def _selftest():
-    def array_eq(a, b):
-        return a.shape == b.shape and np.all(a == b)
-
-    inp = np.r_[2.0, 0.0, 1.0, 0.0, 1.0]
-    ref = np.r_[0.0, 1.0, 2.0]
-    out = inp.copy()
-    out = out[:unique_inplace(out)]
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-    inp = split_segments([[[-3.0,  0.0], [3.0, 0.0]],
-                          [[ 0.0, -3.0], [0.0, 3.0]]])
-    ref = split_segments([[[-3.0,  0.0], [0.0, 0.0]],
-                          [[ 0.0,  0.0], [3.0, 0.0]],
-                          [[ 0.0, -3.0], [0.0, 0.0]],
-                          [[ 0.0,  0.0], [0.0, 3.0]]])
-    #out = _expand_exhaustive(inp, expand=_expand_overlapping_broadcasting)
-    out = _split_intersection_impl(inp, inp)
-    assert array_eq(out, ref), f'out == ref\ninp:\n{inp}\nout:\n{out}\nref:\n{ref}'
-
-
-
 if __name__ == "__main__":
 
     methods = {'impl': _split_intersection_impl,

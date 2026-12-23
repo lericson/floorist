@@ -1,5 +1,5 @@
 import numpy as np
-from typing import Any, Iterable
+from typing import Iterable
 
 from .basic import PolyLineArray, njit
 
@@ -47,7 +47,6 @@ def _projection_distance(triplet: np.ndarray) -> float | np.floating:
     return np.linalg.norm(delta)
 
 
-
 # Don't typespec because it's impossible to do right with default arguments.
 @njit
 def trim_indices(line: PolyLineArray, min_cost=1e-4) -> np.ndarray:
@@ -86,26 +85,6 @@ def trim(line: PolyLineArray, min_cost=1e-4) -> PolyLineArray:
     return line[indices]
 
 
-@(lambda f: f())
-def _selftest():
-    pl = x0, x1, x2, x3, x4 = np.linspace((0, 0), (1, 1), 5)
-    assert np.allclose(pl_ := trim(np.asarray(pl), min_cost=1e-4), [x0, x4]), (pl, pl_)
-    x2[:] = (10, -10)
-    pl = x0, x1, x2, x3, x4
-    assert np.allclose(pl_ := trim(np.asarray(pl)), [x0, x1, x2, x3, x4]), (pl, pl_)
-    # Test what happens when we "go backwards"
-    pl = x0, x1, x2, x3, x4, x0
-    assert np.allclose(pl_ := trim(np.asarray(pl)), pl), (pl, pl_)
-
-
-@(lambda f: f())
-def _selftest2():
-    pl = np.linspace(np.r_[0.0, 0.0], np.r_[1.0, 0.0], 100)
-    pl[:, 1] += np.random.normal(0.0, 1e-3, size=len(pl))
-    pl = trim(pl)
-    assert np.allclose(pl, trim(pl))
-
-
 def break_turns(line: PolyLineArray, min_cost=1e-4):
     "Break a polyline into multiple polylines whereever it turns"
     start = 0
@@ -117,19 +96,6 @@ def break_turns(line: PolyLineArray, min_cost=1e-4):
             yield line[start:end]
             start = end-1
     yield line[start:]
-
-
-pl: Any
-pll: Any
-pll_: Any
-pl = x0, x1, x2, x3, x4 = np.linspace((0, 0), (4, 0), 5)
-pll_ = np.array(list(break_turns(np.asarray(pl))))
-assert np.allclose(pll_ := np.array(list(break_turns(np.asarray(pl)))), [pl]), ([pl], pll_)
-x1[1] = 10
-pll_ = list(break_turns(np.asarray(pl)))
-pll = [[x0, x1], [x1, x2], [x2, x3, x4]]
-assert all(np.allclose(pli_, pli) for pli_, pli in zip(pll_, pll)), (pll, pll_)
-del pl, pll, pll_, x0, x1, x2, x3, x4
 
 
 def stitch(polylines: Iterable[PolyLineArray]) -> list[PolyLineArray]:

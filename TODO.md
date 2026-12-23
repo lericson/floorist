@@ -139,7 +139,7 @@ What the mixin requires of the code:
 - [x] Save weights as safetensors, not `model.pt` pickles. Drop non-trainable
       constants (`mask`, `ind_i`, `ind_j`, `vertex_grid_inds*`) from the state dict
       by making them non-persistent buffers or computing them on the fly.
-- [ ] Remove the import-time self-tests (`_bitchroma_test`, `embed._selftest`) and
+- [x] Remove the import-time self-tests (`_bitchroma_test`, `embed._selftest`) and
       module-level asserts. Move them to `tests/`.
 - [x] (the published safetensors use current names) Keep `load_state_dict` renaming only for loading old checkpoints. Convert
       the published checkpoint once.

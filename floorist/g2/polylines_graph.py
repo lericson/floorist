@@ -55,24 +55,3 @@ def nonjunction_polylines(segments):
             vert = vert_
 
         yield vert_coords[line]
-
-
-@(lambda f: f())
-def _selftest():
-
-
-    v00, v10, v20, v30, v40, v50 = np.linspace([0.0, 0.0], [1.0, 0.0], 6)
-    v01, v11, v21, v31, v41, v51 = np.linspace([0.0, 1.0], [1.0, 1.0], 6)
-
-    segments = np.array([[v00, v10],
-                         [v10, v20],
-                         [v20, v30],
-                         [v30, v40],
-                         [v40, v50],
-                         [v10, v01],
-                         [v01, v11],
-                         [v11, v21],
-                         [v21, v31],
-                         [v31, v41],
-                         ])
-    nonjunction_polylines(segments)

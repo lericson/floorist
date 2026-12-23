@@ -236,12 +236,3 @@ class LocatedGrid(np.ndarray):
     @property
     def aspect_xy(self):
         return self.scale_xy[1] / self.scale_xy[0]
-
-@(lambda f: f() or f)
-def _selftest():
-    lg = LocatedGrid([[0, 0], [0, 0]], scale_xy=np.r_[100, 100], origin_xy=np.r_[0.0, 0.0])
-    assert np.allclose(lg.xy(np.r_[0, 0]), [-25, 25])
-    #assert np.allclose(lg.xy(np.r_[0.5, 0.5]                           ), [-25, 25])
-    assert np.allclose(lg.xy(np.r_[0.5, 0.5], compensate_subpixel=False), [-25, 25])
-    assert np.allclose(lg.ij(np.r_[-25, 25]), [0.5, 0.5])
-    assert np.allclose(lg.ij(np.r_[-25, 25], dtype=int), [0, 0])

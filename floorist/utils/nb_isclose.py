@@ -43,17 +43,3 @@ def np_isclose(a, b, rtol=1e-05, atol=1e-08, equal_nan=False):
                                       atol=atol, equal_nan=equal_nan)
         return c
     return impl
-
-
-@(lambda f: f())
-def _selftest():
-    from numba import njit  # type: ignore
-    @njit
-    def both(a, b):
-        return (np.isclose(a, b), np.allclose(a, b))
-    isclose = njit(lambda a, b: np.isclose(a, b))
-    allclose = njit(lambda a, b: np.allclose(a, b))
-    assert both(0.0, 0.0) == (True,  True)
-    assert both(1.0, 0.0) == (False, False)
-    assert isclose(np.r_[0.0, 1.0], 0.0).tolist() == [True, False]
-    assert not allclose(np.r_[0.0, 1.0], 0.0)
