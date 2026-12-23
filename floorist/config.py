@@ -364,7 +364,7 @@ class FlooralConfig(FlooristConfig):
 class CNNConfig(ModelConfig):
     "Dense prediction baseline"
 
-    # A torchvision model name, or diy, diy_vit, unet, unet_fpn, setr, deeplab
+    # A torchvision model name, or diy, diy_vit, unet, unet_fpn, deeplab
     backbone: str
 
     # Only for diy_vit

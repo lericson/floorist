@@ -1,7 +1,13 @@
 #!/bin/bash
 # Generate a Floorist training dataset from the KTH floor plan XML files.
 #
-# Usage: [SEED=0] ./make_dataset.sh KTH_DIR OUT_DIR [--config=FILE] [OVERRIDES...]
+# Usage: [SEED=0] ./make_dataset.sh KTH_DIR OUT_DIR [--plans=FILE] [--paths=DIR]
+#                                    [--config=FILE] [OVERRIDES...]
+#
+# --plans=FILE takes the floor plans listed in FILE (paths relative to KTH_DIR,
+# such as splits/test.txt) instead of every XML file in KTH_DIR. --paths=DIR
+# replays the robot paths in DIR/<plan>.json, and samples and saves them for
+# plans that have none (the published test paths are in this format).
 #
 # OVERRIDES are config overrides such as --dataset=kth_30m or --device=cpu,
 # passed to floorist.lisa. For example:
@@ -18,7 +24,7 @@
 set -euo pipefail
 
 if (( $# < 2 )); then
-  sed -n '2,16s/^# \{0,1\}//p' "$0"
+  sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
   exit 2
 fi
 
@@ -31,6 +37,8 @@ opts=()
 for opt; do
   case "$opt" in
     --config=*) opts+=( "--config=$(realpath "${opt#--config=}")" ) ;;
+    --paths=*)  mkdir -p "${opt#--paths=}"; opts+=( "--paths=$(realpath "${opt#--paths=}")" ) ;;
+    --plans=*)  plans_file="$(realpath "${opt#--plans=}")" ;;
     *)          opts+=( "$opt" ) ;;
   esac
 done
@@ -39,9 +47,15 @@ python="${PYTHON:-python3}"
 export PYTHONPATH="$(dirname "$(realpath "$0")")${PYTHONPATH:+:$PYTHONPATH}"
 
 xmls=()
-while IFS= read -r -d '' xml; do
-  xmls+=( "$xml" )
-done < <(find "$kth_dir" -name '*.xml' -print0 | sort -z)
+if [[ -n "${plans_file:-}" ]]; then
+  while IFS= read -r plan; do
+    [[ -z "$plan" || "$plan" == \#* ]] || xmls+=( "$kth_dir/$plan" )
+  done < "$plans_file"
+else
+  while IFS= read -r -d '' xml; do
+    xmls+=( "$xml" )
+  done < <(find "$kth_dir" -name '*.xml' -print0 | sort -z)
+fi
 echo "found ${#xmls[@]} floor plans in $kth_dir"
 
 mkdir -p "$out_dir"

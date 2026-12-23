@@ -2,6 +2,7 @@
 # coding: utf-8
 
 import argparse
+import json
 import logging
 import random
 import zlib
@@ -195,6 +196,9 @@ _ap.add_argument('--output-dir', '-o', type=Path, default=Path('.'),
                  help='Write OUTPUT_DIR/<building>_<plan>.arrow (default: current directory)')
 _ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
 _ap.add_argument('--seed', default=None, type=int, help='Seed random generators (per floor plan)')
+_ap.add_argument('--paths', type=Path, metavar='DIR',
+                 help='Read the robot paths of each floor plan from DIR/<plan>.json if it exists, '
+                      'otherwise sample them and write that file')
 _ap.add_argument('--threads', default=False, action='store_true',
                  help='Sample in threads instead of processes (slower, but --print-timing sees it all)')
 
@@ -244,6 +248,21 @@ def plan_name(floorplan) -> str:
     return f"{floorplan.filepath.parent.name}_{floorplan.filepath.stem}"
 
 
+def save_paths(filename: Path, paths: list[np.ndarray], *, plan: str) -> None:
+    "Write *paths* (each an (N, 2) array of positions) to a JSON file"
+    filename.parent.mkdir(parents=True, exist_ok=True)
+    with open(filename, 'w') as f:
+        json.dump({'format': 'floorist-paths', 'version': 1, 'plan': plan,
+                   'paths': [np.asarray(path).tolist() for path in paths]}, f)
+
+
+def load_paths(filename: Path) -> list[np.ndarray]:
+    with open(filename) as f:
+        obj = json.load(f)
+    assert obj.get('format') == 'floorist-paths', f'{filename} is not a paths file'
+    return [np.array(path, dtype=np.float64) for path in obj['paths']]
+
+
 def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
     from .path_sampler import sample_paths
 
@@ -260,10 +279,17 @@ def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
         random.seed(str(seed))
         np.random.seed(seed)
 
-    paths = sample_paths(floorplan, cfg.sampler)
-    random.shuffle(paths)
-    if cfg.sampler.max_num_paths:
-        paths = paths[:cfg.sampler.max_num_paths]
+    paths_file = args.paths / f'{plan_name(floorplan)}.json' if args.paths else None
+    if paths_file and paths_file.exists():
+        paths = load_paths(paths_file)
+        log.info('read %d paths from %s', len(paths), paths_file)
+    else:
+        paths = sample_paths(floorplan, cfg.sampler)
+        random.shuffle(paths)
+        if cfg.sampler.max_num_paths:
+            paths = paths[:cfg.sampler.max_num_paths]
+        if paths_file:
+            save_paths(paths_file, paths, plan=plan_name(floorplan))
 
     env = Environment(floorplan, lidar, cfg.sampler)
 

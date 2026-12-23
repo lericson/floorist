@@ -122,9 +122,6 @@ def _decoder_from_config(cfg: CNNConfig, nbits) -> nn.Module:
     elif image_encoder == 'unet_fpn':
         from .unet import UNetFPN
         return UNetFPN(nbits, 1)
-    elif image_encoder == 'setr':
-        from setr.SETR import SETR_Naive
-        return SETR_Naive(h, 11, 4, 1, 1024, 16, 32, 1024, dropout_rate=0.1)
     else:
         if image_encoder == 'deeplab':
             backbone = torch.hub.load('pytorch/vision:v0.10.0', 'deeplabv3_resnet101', num_classes=1, pretrained=False)

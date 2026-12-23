@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "floorist"
 version = "0.1"
-description = "Floorist"
+description = "Predicting unseen walls from occupancy grids by learning from floor plans"
+readme = "README.md"
 authors = [{name = "Ludvig Ericson", email = "ludvig@lericson.se"}]
 license = {text = "MIT"}
-#homepage = "https://github.com/lericson/floorist"
+requires-python = ">=3.11"
 
 dependencies = [
     "logcolor",
@@ -27,6 +28,15 @@ dependencies = [
     "tqdm",
     "torch",
 ]
+
+[project.optional-dependencies]
+web  = ["flask"]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://lericson.se/floorist/"
+Repository = "https://github.com/lericson/floorist"
+Paper = "https://lericson.se/papers/Ericson_2024_Floorist.pdf"
 
 [tool.setuptools]
 py-modules = ["numpy_madvise"]
