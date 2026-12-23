@@ -45,7 +45,8 @@ of in a Web Worker.
   (top-p, temperature, the same token masks), and tokens back to segments.
 - `model/` (not in git): `encoder.onnx`, `decoder.onnx` and `config.json`
   from `python -m floorist.onnx_export`.
-- `test/`: `npm test` checks `js/visible.js` against Python on 36 test samples
+- `test/`: `npm test` checks `topP` in `js/model.js` against a full-sort port
+  of `top_p_logits` (`topp.test.mjs`), `js/visible.js` against Python on 36 test samples
   (`golden_visible.json`) and the whole JS pipeline, with greedy decoding in
   onnxruntime-node, against PyTorch's greedy tokens (`golden_greedy.json`).
   `tools/` makes the golden files and compares an export with PyTorch
@@ -53,7 +54,8 @@ of in a Web Worker.
   Firefox (puppeteer-core) through loading, moving and predicting, checks
   that walls appear while the prediction runs, and saves screenshots;
   `MEMORY=N` adds N rounds of moving and predicting, printing the browser's
-  memory after each.
+  memory after each. `node test/bench_sampling.mjs` measures decoding with
+  top-p sampling in onnxruntime-node and the time spent in the JS sampling step.
 
 ## The ONNX export
 
@@ -74,14 +76,18 @@ Headless Firefox 147 on an M1 Mac (`node test/e2e.mjs [wasm|webgpu]`):
 
 | Backend | Model load | Decoding |
 |---|---|---|
-| WebAssembly (default) | 6 s, once 214 s | 59–60 tokens/s (a typical prediction: 150–450 tokens, 3–8 s) |
-| WebGPU (`?ep=webgpu`) | 175 s | 9 tokens/s |
+| WebAssembly (default), model in a worker | 6–11 s, once 214 s | 37 tokens/s over a 225-token prediction (23 before the faster top-p) |
+| WebGPU (`?ep=webgpu`) | 175 s | 9 tokens/s (before the worker) |
 
 WebGPU keeps the cross-attention keys and values and the self-attention cache on
 the GPU between steps; headless Firefox's WebGPU may still not be representative
 of a real browser. WebAssembly runs single-threaded unless the page is
 cross-origin isolated (COOP/COEP headers), which GitHub Pages cannot set. For
-comparison, onnxruntime-node on the CPU takes 9.6 ms per token. The slow load was the
+comparison, onnxruntime-node on the CPU decodes 71 tokens/s with top-p sampling
+(`test/bench_sampling.mjs`); the JS sampling step takes 0.8 ms of each token.
+Top-p sorts only the logits within a margin of the largest one (the cut almost
+always falls among them) instead of all 14,643, which used to take 13 ms per
+token, half of decoding. The slow load was the
 first session's creation fetching onnxruntime's WebAssembly binary from the CDN
 with an empty cache; `tools/fetch_ort.sh` puts it next to the page.
 
@@ -90,5 +96,9 @@ with an empty cache; `tools/fetch_ort.sh` puts it next to the page.
 - `50057022.svg` (test set) and `50052753.svg` (training set): KTH floor plans
   (Aydemir et al., 2012), redistributed as part of the KTH floor plan dataset.
 - `pixi-sound.js`: @pixi/sound v6.0.0, MIT licensed (see its header).
-- Loaded from CDNs, pinned: pixi.js 8.1.0 (cdnjs, MIT) and onnxruntime-web
-  1.31.1 (jsdelivr, MIT) unless `vendor/onnxruntime-web/` exists.
+- Loaded from CDNs, pinned: pixi.js 8.1.0 (cdnjs, MIT; with a subresource
+  integrity hash, which equals that of npm's `dist/pixi.js`) and
+  onnxruntime-web 1.31.1 (jsdelivr, MIT) unless `vendor/onnxruntime-web/`
+  exists. onnxruntime-web has no integrity check: the worker loads it with
+  `import()`, and it fetches its own `.wasm`, neither of which can carry one.
+- `bonk.mp3`: the sound of the robot hitting a wall.

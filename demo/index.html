@@ -87,7 +87,9 @@
         .toggle .button:focus { outline: none; }
 
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/8.1.0/pixi.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/8.1.0/pixi.js"
+            integrity="sha512-ghnG0RN+4G0ueLq74cl6ucJM5fK4AUgiYsKZ7QXYSJQTrnHl6M3iN64uC3s9vNrqGyyNsgkekhRl2f4UpRWKSQ=="
+            crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="pixi-sound.js"></script>
     <!-- The forms only hold controls; submitting one must not reload the page. -->
     <script>document.addEventListener('submit', (e) => e.preventDefault(), true);</script>
@@ -102,7 +104,9 @@
     page</a> · <a href="https://github.com/lericson/floorist">code</a>.</p>
     <p>Move the robot around with the arrow keys. Generate a map for your
     current state by pressing Enter. The occupancy grid can be reset by
-    pressing R. The immersive fullscreen mode can be entered by pressing F.</p>
+    pressing R. The immersive fullscreen mode can be entered by pressing F.
+    Grey lines are the walls visible in the occupancy grid, which the model
+    is given; orange lines are the walls it predicts.</p>
     <p>The model runs in your browser; nothing is sent to a server.</p>
     <p class="status" role="status" aria-live="polite">Loading model…</p>
     <h2>Sampling Controls</h2>

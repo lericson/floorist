@@ -46,20 +46,39 @@ export function toWebSegments(segments, kind) {
     start: {x: 1000*x0, y: -1000*y0}, end: {x: 1000*x1, y: -1000*y1}, kind}));
 }
 
-// top_p_logits of floorist/g2/sample.py for one row, in place.
+// top_p_logits of floorist/g2/sample.py for one row, in place: in the order of
+// decreasing logits (ties by index), erase every logit whose preceding
+// probability mass exceeds p.
+//
+// Only the candidates within delta of the largest logit are sorted; the rest
+// come after all of them in the full order, so if the cut falls among the
+// candidates, they decide it. Otherwise delta doubles. The probabilities and
+// their running sum are computed exactly as over the fully sorted row, so the
+// kept set is the same (topPReference in test/topp.test.mjs checks this).
 export function topP(logits, p) {
   const n = logits.length;
-  const order = Array.from({length: n}, (_, i) => i).sort((a, b) => logits[b] - logits[a]);
-  const max = logits[order[0]];
+  let max = -Infinity;
+  for (let i = 0; i < n; i++) if (logits[i] > max) max = logits[i];
   let z = 0;
   for (let i = 0; i < n; i++) z += Math.exp(logits[i] - max);
-  let cum = 0;
-  for (const i of order) {
-    const pi = Math.exp(logits[i] - max)/z;
-    if (p < cum) logits[i] = -Infinity;
-    cum += pi;
+  for (let delta = 8; ; delta *= 2) {
+    const floor = delta < 1e6 ? max - delta : -Infinity;
+    const cand = [];
+    for (let i = 0; i < n; i++) if (logits[i] >= floor) cand.push(i);
+    cand.sort((a, b) => logits[b] - logits[a]);
+    let cum = 0, cut = -1;
+    for (let k = 0; k < cand.length; k++) {
+      if (p < cum) { cut = k; break; }
+      cum += Math.exp(logits[cand[k]] - max)/z;
+    }
+    if (cut < 0 && p < cum) cut = cand.length;   // the first non-candidate is erased
+    if (cut < 0 && cand.length < n && floor !== -Infinity) continue;
+    if (cut < 0) return logits;                   // nothing is erased
+    const keep = new Uint8Array(n);
+    for (let k = 0; k < cut; k++) keep[cand[k]] = 1;
+    for (let i = 0; i < n; i++) if (!keep[i]) logits[i] = -Infinity;
+    return logits;
   }
-  return logits;
 }
 
 // A tiny seedable PRNG (mulberry32) for reproducible sampling.
@@ -155,17 +174,21 @@ export class FlooristModel {
 
   nextToken(logits, {t, numSegs, p, temp, minNumSegments, greedy, random}) {
     const {tok_start: START, tok_stop: STOP} = this.cfg;
-    const x = Array.from(logits, Number);
-    if (temp !== null && temp !== 1.0) for (let i = 0; i < x.length; i++) x[i] /= temp;
+    // Doubles throughout, summed in index order, as before (same samples for a seed).
+    const x = Float64Array.from(logits);
+    const n = x.length;
+    if (temp !== null && temp !== 1.0) for (let i = 0; i < n; i++) x[i] /= temp;
     if (p !== null && p !== 1.0) topP(x, p);
     let max = -Infinity;
-    for (const v of x) if (v > max) max = v;
-    const probs = x.map((v) => Math.exp(v - max));
-    const z = probs.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < probs.length; i++) probs[i] /= z;
+    for (let i = 0; i < n; i++) if (x[i] > max) max = x[i];
+    const probs = new Float64Array(n);
+    let z = 0;
+    for (let i = 0; i < n; i++) z += (probs[i] = Math.exp(x[i] - max));
+    for (let i = 0; i < n; i++) probs[i] /= z;
     probs[START] = 0;
     if (t % 2 !== 0 || numSegs < minNumSegments) probs[STOP] = 0;
-    const mass = probs.reduce((a, b) => a + b, 0);
+    let mass = 0;
+    for (let i = 0; i < n; i++) mass += probs[i];
     if (!(mass >= 1e-9)) return STOP;
     if (greedy) {
       let best = 0;

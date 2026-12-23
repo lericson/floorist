@@ -148,7 +148,7 @@ const OCCUPIED = 1;
 const FREE     = 2;
 const WINDOW   = 3;
 
-const colors = {black: 0x000000, blue: 0x0000FF, cyan: 0x00FFFF, darkgray: 0xA9A9A9, gray: 0x808080, green: 0x008000, lime: 0x00FF00, magenta: 0xFF00FF, orange: 0xFFA500, purple: 0x800080, red: 0xFF0000, white: 0xFFFFFF};
+const colors = {black: 0x000000, blue: 0x0000FF, cyan: 0x00FFFF, darkgray: 0xA9A9A9, gray: 0x808080, green: 0x008000, lime: 0x00FF00, magenta: 0xFF00FF, orange: 0xFFA500, purple: 0x800080, red: 0xFF0000, slategray: 0x708090, white: 0xFFFFFF};
 
 const labelColors = [colors.gray, colors.black, colors.white, colors.cyan];
 
@@ -266,7 +266,8 @@ const wallColors = {'wall': colors.red,
                     'extwindow': colors.magenta,
                     'liminal': colors.lime,
                     'bbox': colors.purple,
-                    'recovered': colors.orange,
+                    // Walls visible in the occupancy grid (the model's input) and its predictions.
+                    'recovered': colors.slategray,
                     'predicted': colors.orange};
 
 function redrawWalls() {
@@ -614,6 +615,7 @@ app.canvas.addEventListener('keydown', (e) => {
         if (range < robot.stepSize) {
             if (!PIXI.sound.isPlaying('bonk'))
                 PIXI.sound.play('bonk');
+            console.warn('bonk');
             return;
         }
 
