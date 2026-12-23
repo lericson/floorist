@@ -253,6 +253,33 @@ Follow-up (2026-12-22): **lr 5e-4 beats 1e-3**, 2.85 vs 2.94 bits (53.2 vs
 5e-4. Whether lower still (2.5e-4) is better is open; the trend from 2e-3 to
 5e-4 suggests the optimum is near, and longer runs tend to prefer lower peaks.
 
+## Flooral vs the 2023 Floorist training run
+
+The base model's validation curve survives only as an SVG plot in
+`notebooks/Loss_Curves.ipynb` (the run directory is lost); digitised from the
+plot's axes. That run used batch 6, no accumulation, constant lr 1e-4, the full
+training set and `andy`'s test set, so this compares the recipe as a whole
+(architecture, embeddings, learning rate, schedule), not the architecture
+alone. Examples seen are batches × batch size, so 3 × 2 accumulation counts
+the same as 6 × 1.
+
+| Flooral (lr 5e-4) | after | Floorist 2023 reaches it after | ratio |
+|---|---|---|---|
+| 4.82 bits | 3,000 examples | 94,000 | 31× |
+| 3.81 bits | 7,500 | 180,000 | 24× |
+| 3.25 bits | 12,000 | 227,000 | 19× |
+| 2.97 bits | 16,500 | 259,000 | 16× |
+| 2.85 bits | 22,500 | 270,000 | 12× |
+
+Floorist 2023 reached its final 1.17 bits after 4.8 M examples (~800 k steps).
+
+- Flooral gets there 12–31× sooner, but the ratio shrinks steadily, so most of
+  it is probably the much higher learning rate early on and cannot be
+  extrapolated to the end.
+- On the M1 a run sees ~2.5 examples/s, so 4.8 M examples is ~22 days.
+  Training to the paper's loss from scratch is not realistic on this machine,
+  even at a several-fold speedup; it needs a GPU.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
