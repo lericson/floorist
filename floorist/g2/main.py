@@ -173,8 +173,7 @@ def main(args=None) -> None:
     if isinstance(cfg.model, FlooristConfig):
         from .model import model_from_config
         target_modality = 'target_segments'
-        model = model_from_config(cfg.model, max_batch_size=training.batch_size,
-                                  device=device, dtype=dtype)
+        model = model_from_config(cfg.model, device=device, dtype=dtype)
     elif isinstance(cfg.model, CNNConfig):
         from ..cnn.model import cnn_from_config
         target_modality = 'target_gridmap'

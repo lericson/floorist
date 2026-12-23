@@ -12,6 +12,7 @@ from torch.nn.parameter import Parameter
 from ..config import (DecoderConfig, FlooralConfig, FlooristConfig, MLPMixerConfig,
                       PixelDownsamplerConfig, ViTConfig)
 from ..types import Batch, Loss, Matching, Modality
+from . import decoder
 from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
                     FourierVertexTable, ImageEmbedding, SegmentsEmbedding,
                     StructuredVertexTable)
@@ -294,54 +295,18 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
     return nn.Sequential(*layers)
 
 
-class TransformerDecoder(nn.Module):
-    def __init__(self,
-                 layer_fn: Callable[[], nn.Module],
-                 num_layers: int,
-                 norm: nn.Module) -> None:
-        super().__init__()
-        self.layers = nn.ModuleList([layer_fn() for _ in range(num_layers)])
-        self.norm = norm
+def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, ff_norm3=False,
+                        device=None, dtype=None) -> decoder.Decoder:
 
-    def forward(self, output, *args, **kwds) -> torch.Tensor:
-        for layer in self.layers:
-            output = layer(output, *args, **kwds)
-        return self.norm(output)
-
-
-def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, max_seq_len,
-                        max_batch_size, ff_norm3=False, device=None, dtype=None) -> nn.Module:
-
+    kw = dict(d_model=embed_dim, nhead=cfg.nhead, dim_feedforward=cfg.dim_feedforward,
+              dropout=cfg.dropout, activation=cfg.activation, re_zero=re_zero,
+              device=device, dtype=dtype)
     if cfg.layer == 'prenorm':
-        from . import decoder
-        def prenorm_layer_fn():
-            return decoder.DecoderLayer(d_model=embed_dim, nhead=cfg.nhead,
-                                        dim_feedforward=cfg.dim_feedforward,
-                                        dropout=cfg.dropout, activation=cfg.activation,
-                                        re_zero=re_zero, device=device, dtype=dtype)
-        norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
-        return decoder.Decoder(prenorm_layer_fn, cfg.num_layers, norm)
-
-    #if re_zero:
-    #    from .trafo import RZTXDecoderLayer as DecoderLayer
-    #    norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
-    #    norm = None
-    #else:
-    #    from torch.nn import TransformerDecoderLayer as DecoderLayer
-    #    norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
-    from .trafo import RZTXDecoderLayer as DecoderLayer
+        layer_fn = lambda: decoder.DecoderLayer(**kw)
+    else:
+        layer_fn = lambda: decoder.RZTXDecoderLayer(**kw, ff_norm3=ff_norm3)
     norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
-    #x = dropout(alpha*multihead_attention(layer_norm(x), dropout_rate=0.))
-
-    def layer_fn():
-        return DecoderLayer(d_model=embed_dim, batch_first=True,
-                            re_zero=re_zero, device=device, dtype=dtype,
-                            max_batch_size=max_batch_size, max_seq_len=max_seq_len,
-                            nhead=cfg.nhead, activation=cfg.activation,
-                            dim_feedforward=cfg.dim_feedforward, dropout=cfg.dropout,
-                            ff_norm3=ff_norm3)
-
-    return TransformerDecoder(layer_fn, cfg.num_layers, norm)
+    return decoder.Decoder(layer_fn, cfg.num_layers, norm)
 
 
 TensorTransform: TypeAlias = Callable[[torch.Tensor], torch.Tensor]
@@ -352,7 +317,7 @@ class AutoRegressiveModel(nn.Module):
     image_encoder:  TensorTransform
     context_segemb: SegmentsEmbedding
     target_segemb:  SegmentsEmbedding
-    decoder:        TransformerDecoder
+    decoder:        decoder.Decoder
     proj:           TensorTransform
     batch_first:    bool
     sliced_tensors: bool
@@ -363,7 +328,7 @@ class AutoRegressiveModel(nn.Module):
                  image_encoder:  TensorTransform,
                  context_segemb: SegmentsEmbedding,
                  target_segemb:  SegmentsEmbedding,
-                 decoder:        TransformerDecoder,
+                 decoder:        decoder.Decoder,
                  proj:           nn.Module | None = None,
                  image_pos:      torch.Tensor | None = None,
                  batch_first:    bool = True,
@@ -719,9 +684,8 @@ def proj_from_config(cfg: FlooristConfig) -> nn.Module:
     return nn.Linear(cfg.embed_dim, vocab_size)
 
 
-def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype=None) -> nn.Module:
-    """Build the model. *max_batch_size* sizes the decoder's incremental
-    decoding cache."""
+def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> nn.Module:
+    "Build the model"
 
     target_segemb = segment_embedding_from_config(cfg, device=device, dtype=dtype)
 
@@ -733,8 +697,6 @@ def model_from_config(cfg: FlooristConfig, *, max_batch_size, device=None, dtype
     transformer   = decoder_from_config(cfg.decoder,
                                         embed_dim=cfg.embed_dim,
                                         re_zero=cfg.re_zero,
-                                        max_seq_len=target_segemb.max_num_tokens,
-                                        max_batch_size=max_batch_size,
                                         ff_norm3=isinstance(cfg, FlooralConfig),
                                         device=device)
     transformer   = transformer.to(dtype=dtype, device=device)

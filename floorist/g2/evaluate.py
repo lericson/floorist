@@ -34,8 +34,7 @@ def main(args=None) -> None:
         parser.error(f'model {cfg.global_.model} is not a floorist model')
 
     from .model import model_from_config
-    model = model_from_config(cfg.model, max_batch_size=cfg.training.batch_size,
-                              device=cfg.device, dtype=cfg.dtype)
+    model = model_from_config(cfg.model, device=cfg.device, dtype=cfg.dtype)
     model.load_state_dict(torch.load(cfg.training.model_filename, map_location=cfg.device), strict=True)
     model.eval()
 

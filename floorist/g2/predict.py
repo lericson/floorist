@@ -71,8 +71,7 @@ def main(args=None) -> None:
     log.info('model name: %s', model_name)
 
     from .model import model_from_config
-    model = model_from_config(cfg.model, max_batch_size=cfg.training.batch_size,
-                              device=device, dtype=dtype)
+    model = model_from_config(cfg.model, device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
     model.eval()
 

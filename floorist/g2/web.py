@@ -184,8 +184,7 @@ def main(args=None) -> None:
     if not isinstance(cfg.model, FlooristConfig):
         parser.error(f'model {cfg.global_.model} is not a floorist model')
 
-    model = model_from_config(cfg.model, max_batch_size=cfg.training.batch_size,
-                              device=cfg.device, dtype=cfg.dtype)
+    model = model_from_config(cfg.model, device=cfg.device, dtype=cfg.dtype)
     model.eval()
     model.load_state_dict(torch.load(cfg.training.model_filename, map_location=cfg.device), strict=True)
 
