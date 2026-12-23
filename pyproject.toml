@@ -32,6 +32,7 @@ dependencies = [
 [project.optional-dependencies]
 cnn  = ["torchvision"]
 hub  = ["huggingface_hub", "safetensors"]
+onnx = ["onnx", "onnxruntime", "onnxscript"]
 test = ["pytest", "safetensors"]
 
 [project.urls]
