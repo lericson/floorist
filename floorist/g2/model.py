@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from itertools import permutations, product
+from itertools import permutations
 from typing import Callable, Container, TypeAlias, Mapping, Any
 
 import numpy as np
@@ -9,12 +9,11 @@ from floorist import stats
 from torch import nn
 from torch.nn.parameter import Parameter
 
-from ..config import (DecoderConfig, FlooralConfig, FlooristConfig, MLPMixerConfig,
-                      PixelDownsamplerConfig, ViTConfig)
+from ..config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
 from ..types import Batch, Loss, Matching, Modality
 from . import decoder
 from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
-                    FourierVertexTable, ImageEmbedding, SegmentsEmbedding,
+                    FourierVertexTable, SegmentsEmbedding,
                     StructuredVertexTable)
 
 
@@ -84,62 +83,13 @@ def make_costmap(target_verts, vert_costs, *, permute_vertices=True):
         return torch.amin(torch.stack(costmaps, dim=0), dim=0)
 
 
-class PixelDownsamplerEncoder(nn.Module):
-
-    def __init__(self, image_embedding, stride=4):
-        super().__init__()
-        self.image_embedding = image_embedding
-        self.embed_dim = image_embedding.embed_dim
-        self.stride = np.broadcast_to(stride, (2,))
-
-    def forward(self, images):
-        #im_emb = torch.stack([self.image_embedding(image) for image in images])
-        #im_emb = torch.stack((im_emb[..., 0::4, :],
-        #                      im_emb[..., 1::4, :],
-        #                      im_emb[..., 2::4, :],
-        #                      im_emb[..., 3::4, :]), dim=-2)
-        #im_emb = torch.sum(im_emb, dim=-2)
-
-        #images = torch.stack((images[..., 0::2, 0::2], images[..., 0::2, 1::2],
-        #                      images[..., 1::2, 0::2], images[..., 1::2, 1::2]),
-        #                     dim=-1).amax(dim=-1)
-        #print(11, images.shape)
-        #images = torch.stack((images[..., 0::4, 0::4], images[..., 0::4, 1::4],
-        #                      images[..., 0::4, 2::4], images[..., 0::4, 3::4],
-        #                      images[..., 1::4, 0::4], images[..., 1::4, 1::4],
-        #                      images[..., 1::4, 2::4], images[..., 1::4, 3::4],
-        #                      images[..., 2::4, 0::4], images[..., 2::4, 1::4],
-        #                      images[..., 2::4, 2::4], images[..., 2::4, 3::4],
-        #                      images[..., 3::4, 0::4], images[..., 3::4, 1::4],
-        #                      images[..., 3::4, 2::4], images[..., 3::4, 3::4]),
-        #                     dim=-1).amax(dim=-1)
-
-        # Look up embedding index for each pixel
-        pixels = images.squeeze().long()
-        pixel_embed_inds = self.image_embedding.pixel_embed_row[pixels]
-
-        # Look up embedding vector for each index
-        im_emb = self.image_embedding.pixel_embed_weight[pixel_embed_inds]
-
-        # Downsample by taking mean
-        sw, sh = self.stride
-        offsets = product(range(sh), range(sw))
-        subimages = [im_emb[..., di::sh, dj::sw] for di, dj in offsets]
-        im_emb = sum(subimages) / len(subimages)
-
-        # Flatten into sequence of embeddings
-        im_emb = im_emb.reshape(len(images), -1, self.embed_dim)
-
-        return im_emb
-
-
 class BitChromatization(nn.Module):
     def __init__(self, *, nbits=4, clear_bits=0, device=None, dtype=None):
         super().__init__()
         self.nbits = nbits
         self.keep_bits = 0xFF & ~int(clear_bits)
-        self.proto_pixel = Parameter(torch.empty((), device=device, dtype=dtype),
-                                     requires_grad=False)
+        self.register_buffer('proto_pixel', torch.empty((), device=device, dtype=dtype),
+                             persistent=False)
 
     def forward(self, images):
         #assert not images.dtype.is_floating_point
@@ -168,61 +118,6 @@ def _bitchroma_test() -> None:
     assert ch[:, 0, 1].tolist() == [0.0, 1.0, 0.0]
     assert ch[:, 1, 0].tolist() == [1.0, 1.0, 0.0]
     assert ch[:, 1, 1].tolist() == [0.0, 0.0, 1.0]
-
-
-class MLPMixerEncoder(nn.Module):
-    def __init__(self, image_size, channels, patch_size=4, depth=12, dim=1024,
-                 dropout=0.1, re_zero=True, coord_embed='linear',
-                 device=None, dtype=None):
-        kw = {'device': device, 'dtype': dtype}
-        super().__init__()
-        from .mlp_mixer import MLPMixer
-        self.image_size = image_size
-        self.patch_size = patch_size
-        self.dim = dim
-        mlp_mixer = MLPMixer(image_size=image_size,
-                             channels=channels,
-                             patch_size=patch_size,
-                             dim=dim,
-                             depth=depth,
-                             dropout=dropout,
-                             expansion_factor=0.5,
-                             expansion_factor_token=0.5,
-                             num_classes=1).to(**kw)
-        self.features = nn.Sequential(*mlp_mixer[:2])
-        self.mixer_blocks = mlp_mixer[2:-2]
-        num_out = np.prod(image_size)//patch_size//patch_size
-        if coord_embed == 'discrete':
-            from .embed import weight_init_
-            self.coord_weight = Parameter(torch.empty((num_out, dim), **kw))
-            weight_init_(self.coord_weight)
-        elif coord_embed == 'linear':
-            self.coord_norm   = torch.meshgrid(torch.linspace(-1.0, 1.0, num_out),
-                                               indexing='ij')
-            self.coord_norm   = torch.stack(self.coord_norm, dim=-1)
-            self.coord_proj   = nn.Linear(self.coord_norm.shape[-1], dim)
-            self.coord_weight = Parameter(self.coord_proj(self.coord_norm))
-        else:
-            0/0
-
-        if re_zero:
-            self.alpha = Parameter(torch.zeros((), **kw))
-        else:
-            self.alpha = 1.0
-
-    def forward(self, images):
-
-        with stats.timed('mlp mixer'):
-
-            x = self.features(images)
-            for block in self.mixer_blocks:
-                if self.alpha == 1:
-                    x = block(x)
-                else:
-                    x = (1 - self.alpha)*x + self.alpha*block(x)
-
-        im_emb = x + self.coord_weight
-        return im_emb
 
 
 class ViTEncoder(nn.Module):
@@ -259,26 +154,9 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
     bit_chroma = BitChromatization(nbits=nbits, clear_bits=clear_bits)
     im_h, im_w, im_c = cfg.image_shape
 
-    if isinstance(enc, PixelDownsamplerConfig):
-        max_num_pixels = 64**2
-        im_emb = ImageEmbedding(pixel_vocab=OccupancyGrid.values,
-                                im_shape=cfg.image_shape,
-                                embed_dim=cfg.embed_dim,
-                                max_num_pixels=max_num_pixels)
-        return PixelDownsamplerEncoder(im_emb)
-
     layers: list[nn.Module] = [bit_chroma]
 
-    if isinstance(enc, MLPMixerConfig):
-        layers.append(MLPMixerEncoder(image_size=(im_h, im_w),
-                                      channels=nbits,
-                                      re_zero=cfg.re_zero,
-                                      dim=cfg.embed_dim,
-                                      patch_size=enc.patch_size,
-                                      depth=enc.depth,
-                                      dropout=enc.dropout))
-
-    elif isinstance(enc, ViTConfig):
+    if isinstance(enc, ViTConfig):
         layers.append(ViTEncoder(image_size=(im_h, im_w),
                                  channels=nbits,
                                  embed_dim=cfg.embed_dim,
@@ -349,7 +227,7 @@ class AutoRegressiveModel(nn.Module):
         self.max_num_segments  = target_segemb.max_num_segments
         self.vocab_size        = target_segemb.vocab_size
         self.decoder           = decoder
-        self.proj              = proj if proj is not None else nn.Linear(self.embed_dim, self.vocab_size.item())
+        self.proj              = proj if proj is not None else nn.Linear(self.embed_dim, self.vocab_size)
         # With image_pos (positions of the image tokens), tokens get 2D
         # positions for the decoder's rotary embeddings.
         self.rope2d            = image_pos is not None
@@ -364,10 +242,7 @@ class AutoRegressiveModel(nn.Module):
         # less than or equal to i, so the mask will be ~(j <= i) == i < j
         I, J  = meshgrid_ranges(self.max_num_tokens,
                                 self.max_num_tokens)
-        mask = I < J
-        self.ind_i = nn.Parameter(I.clone(), requires_grad=False)
-        self.ind_j = nn.Parameter(J.clone(), requires_grad=False)
-        self.mask  = nn.Parameter(mask.clone(), requires_grad=False)
+        self.register_buffer('mask', I < J, persistent=False)
 
         self.matching = matching
         match matching:
@@ -593,6 +468,11 @@ class AutoRegressiveModel(nn.Module):
         seq_idx = torch.arange(len(target), device=nlls.device)
         return nlls[seq_idx, target].sum()
 
+    # Constants that old checkpoints hold as parameters; now non-persistent buffers.
+    _obsolete_keys = ('mask', 'ind_i', 'ind_j', 'num_vertex_tokens')
+    _obsolete_suffixes = ('.vertex_grid_size', '.num_vertex_tokens', '.vertex_grid_inds',
+                          '.vertex_grid_inds_flat', '.proto_pixel', '._target_cache')
+
     def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True) -> Any:
 
         renamings = {'input_segemb':   'context_segemb',
@@ -608,10 +488,8 @@ class AutoRegressiveModel(nn.Module):
                     return '.'.join((sub, *suffix))
             return key
 
-        state_dict = {rename(key): value for key, value in state_dict.items()}
-
-        state_dict = {key: value for key, value in state_dict.items()
-                      if not key.endswith('._target_cache')}
+        state_dict = {rename(key): value for key, value in state_dict.items()
+                      if key not in self._obsolete_keys and not key.endswith(self._obsolete_suffixes)}
 
         return super().load_state_dict(state_dict, strict=strict)
 

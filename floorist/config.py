@@ -264,20 +264,6 @@ class ViTConfig(ImageEncoderConfig):
     dropout:    float
 
 
-@_registered('mlp_mixer')
-@section
-class MLPMixerConfig(ImageEncoderConfig):
-    patch_size: int
-    depth:      int
-    dropout:    float
-
-
-@_registered('pixel_downsampler')
-@section
-class PixelDownsamplerConfig(ImageEncoderConfig):
-    pass
-
-
 @section
 class DecoderConfig:
     num_layers:      int

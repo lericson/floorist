@@ -26,60 +26,6 @@ assert (inds := flatinds(torch.tensor([[3, 5], [3, 0]]), (10, 10)).tolist()) == 
 assert (inds := flatinds(torch.tensor([[[3, 5], [3, 0]]]), (10, 10)).tolist()) == [[35, 30]], inds
 
 
-class ImageEmbedding(nn.Module):
-    "Image embedding for grid maps"
-
-    def __init__(self, im_shape, pixel_vocab, embed_dim, max_num_pixels,
-                 device=None, dtype=None):
-        kw = {'device': device, 'dtype': dtype}
-        super(ImageEmbedding, self).__init__()
-
-        pixel_vocab = torch.as_tensor(pixel_vocab, **kw)
-        pixel_vocab, pixel_vocab_index = torch.unique(pixel_vocab, return_inverse=True)
-        int_max = torch.iinfo(pixel_vocab_index.dtype).max
-        pixel_vocab_embed_row = nongrad_param(torch.full(torch.Size([pixel_vocab.max()+1]), int_max, **kw))
-        pixel_vocab_embed_row[pixel_vocab] = pixel_vocab_index
-
-        self.coord_embed_weight = Parameter(torch.empty((*im_shape, embed_dim), **kw))
-        self.pixel_embed_weight = Parameter(torch.empty((len(pixel_vocab), embed_dim), **kw))
-        self.null_pixel_embed = Parameter(torch.empty((1, embed_dim), **kw))
-
-        self.embed_dim = embed_dim
-        self.im_shape = im_shape
-        self.pixel_vocab = pixel_vocab
-        self.pixel_embed_row = pixel_vocab_embed_row
-        self.max_num_pixels = max_num_pixels
-        self.shape = torch.Size((max_num_pixels, embed_dim))
-        self.reset_parameters()
-
-    def reset_parameters(self):
-        weight_init_(self.coord_embed_weight)
-        weight_init_(self.pixel_embed_weight)
-        weight_init_(self.null_pixel_embed)
-
-    def forward(self, im):
-        im = im.squeeze()
-        im = self.pixel_embed_row[im.long()]
-
-        assert im.shape == self.im_shape
-
-        coord_embed = self.coord_embed_weight[im != 0]
-
-        im_nonzero = im[im != 0]
-
-        pixels_embed = self.pixel_embed_weight[im_nonzero.long()]
-
-        num_nonzero = im_nonzero.shape[0]
-        if self.max_num_pixels < num_nonzero:
-            warn('more non-zero pixels than maximum number of pixels')
-            num_nonzero = self.max_num_pixels
-
-        im_embed = torch.tile(self.null_pixel_embed, (self.max_num_pixels, 1))
-        im_embed[:num_nonzero]  = pixels_embed[:num_nonzero]
-        im_embed[:num_nonzero] += coord_embed[:num_nonzero]
-
-        return im_embed
-
 TOK_STOP = 0
 TOK_START = 1
 NUM_CODE_TOKENS = 2
@@ -95,15 +41,11 @@ NUM_VERTICES_PER_SEGMENT = 2
 #   - Knows token embedding weights
 
 
-def nongrad_param(tensor):
-    return Parameter(tensor, requires_grad=False)
-
-
 class VertexSequenceEncoder(nn.Module):
     def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False):
         super().__init__()
-        self.scale = scale
-        self.vertex_grid_size = nongrad_param(torch.as_tensor(vertex_grid_size))
+        self.register_buffer('scale', torch.as_tensor(scale), persistent=False)
+        self.register_buffer('vertex_grid_size', torch.as_tensor(np.array(vertex_grid_size)), persistent=False)
         self.canonical_endpoints = canonical_endpoints
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
 
@@ -170,13 +112,15 @@ class VertexSequenceEncoder(nn.Module):
 class VertexSequenceDecoder(nn.Module):
     def __init__(self, scale, vertex_grid_size):
         super().__init__()
-        self.scale = scale
-        self.vertex_grid_size = nongrad_param(torch.as_tensor(vertex_grid_size))
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
-        self.num_vertex_tokens = nongrad_param(torch.prod(self.vertex_grid_size))
-        self.vertex_grid_inds = nongrad_param(torch.stack(torch.meshgrid(*map(torch.arange, vertex_grid_size), indexing='ij'), dim=-1))
-        self.vertex_grid_inds_flat = nongrad_param(self.vertex_grid_inds.reshape(self.num_vertex_tokens, NUM_COORDS_PER_VERTEX))
+        self.register_buffer('scale', torch.as_tensor(scale), persistent=False)
+        self.register_buffer('vertex_grid_size', torch.as_tensor(np.array(vertex_grid_size)), persistent=False)
+        self.num_vertex_tokens = int(np.prod(vertex_grid_size))
         self.vocab_size = NUM_CODE_TOKENS + self.num_vertex_tokens
+        grid_inds = torch.meshgrid(*[torch.arange(int(n)) for n in vertex_grid_size], indexing='ij')
+        self.register_buffer('vertex_grid_inds_flat',
+                             torch.stack(grid_inds, dim=-1).reshape(self.num_vertex_tokens, NUM_COORDS_PER_VERTEX),
+                             persistent=False)
 
     def dequantize(self, segments):
         assert not segments.dtype.is_floating_point
@@ -411,6 +355,15 @@ class SequenceEmbedding(nn.Module):
 
 
 class SegmentsEmbedding(nn.Module):
+
+    @property
+    def vertex_grid_size(self) -> torch.Tensor:
+        return self.sequence.vertex_grid_size
+
+    @property
+    def scale(self) -> torch.Tensor:
+        return self.sequence.scale
+
     def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, *,
                  vertex_table=None, canonical_endpoints=False):
 
@@ -419,7 +372,6 @@ class SegmentsEmbedding(nn.Module):
         self.sequence          = VertexSequenceEncoder(scale, vertex_grid_size,
                                                        canonical_endpoints=canonical_endpoints)
         self.quantize          = self.sequence.quantize
-        self.vertex_grid_size  = self.sequence.vertex_grid_size
 
         self.decode            = VertexSequenceDecoder(scale, vertex_grid_size)
         self.dequantize        = self.decode.dequantize
@@ -434,7 +386,6 @@ class SegmentsEmbedding(nn.Module):
         self.embed_dim         = self.embed.embed_dim
         self.max_num_tokens    = self.embed.max_num_tokens
 
-        self.scale             = scale
         self.max_num_segments  = max_num_segments
 
 
