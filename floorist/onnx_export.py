@@ -40,7 +40,7 @@ from .g2.embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START,
                        TOK_STOP, SequenceEmbedding)
 
 
-def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor) -> torch.Tensor:
+def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bool = False) -> torch.Tensor:
     "As SequenceEmbedding.forward_batch for (B, T) tokens with a STOP, without its checks"
     T = tokens.shape[-1]
     lens = (tokens == TOK_STOP).int().argmax(dim=-1)
@@ -53,6 +53,10 @@ def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor) -> torch.Tensor:
     x = emb.token_embed(tokens)
     x = torch.where(is_vert[..., None], x + emb.vert_coord_embed_weight[vert_idx], x)
     x = torch.where(is_vert[..., None], x + emb.seg_num_embed_weight[seg_idx], x)
+    if embed_stop:
+        at_stop = pos == lens[:, None]
+        x = torch.where(at_stop[..., None], x + emb.seg_num_embed_weight[seg_idx], x)
+        valid = valid | at_stop
     return torch.where(valid[..., None], x, 0.0)
 
 
@@ -82,14 +86,15 @@ class Encoder(nn.Module):
         m = self.model
         chroma, vit = m.image_encoder
         image = vit(bit_planes(chroma, gridmap))
-        memory = torch.concat((image, embed_tokens(m.context_segemb.embed, context_tokens)), dim=-2)
+        memory = torch.concat((image, embed_tokens(m.context_segemb.embed, context_tokens,
+                                                   embed_stop=m.mask_memory)), dim=-2)
         cross = tuple(t for layer in m.decoder.layers for t in cross_kv(layer, memory))
         if not m.mask_memory:
             return cross
         # With mask_memory, an additive mask (1, 1, 1, M) for cross-attention:
-        # 0 for the image tokens, START and the vertices, -inf from STOP on.
+        # 0 for the image tokens, START, the vertices and the first STOP, -inf after it.
         pad = torch.concat((torch.zeros(image.shape[:2], dtype=torch.bool, device=image.device),
-                            0 < torch.cumsum((context_tokens == TOK_STOP).long(), dim=-1)), dim=-1)
+                            1 < torch.cumsum((context_tokens == TOK_STOP).long(), dim=-1)), dim=-1)
         memory_bias = torch.zeros(pad.shape).masked_fill(pad, float('-inf'))[:, None, None, :]
         return (*cross, memory_bias)
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
-from scipy.spatial import KDTree  # type: ignore[import-untyped]
+from scipy.spatial import KDTree
 
 from .. import floorplans, floorplans_kth, stats
 from ..config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict

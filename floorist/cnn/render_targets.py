@@ -95,7 +95,7 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
     if input('Choose [ab] ') != 'b':
         from ..lisa.occupancy_grid import OccupancyGrid
         occupied_target = (im == 0)
-        occupied_gridmap = 0 < (item['gridmap_cells'] & OccupancyGrid.OCCUPIED)
+        occupied_gridmap = (item['gridmap_cells'] & OccupancyGrid.OCCUPIED) > 0
 
         im = np.stack((~occupied_target,
                        ~occupied_gridmap,

@@ -51,11 +51,12 @@ include = ["floorist*"]
 [tool.setuptools.package-data]
 floorist = ["configs/*.toml"]
 
-[tool.mypy]
-plugins = ["numpy.typing.mypy_plugin"]
-strict_equality = true
-mypy_path = "stubs"
-exclude = ["env/*", ".venv/*"]
+[tool.ty.src]
+include = ["floorist", "tests"]
+
+[tool.ty.analysis]
+# Only needed by the CNN baseline (pip install -e '.[cnn]').
+allowed-unresolved-imports = ["torchvision.**"]
 
 [tool.ruff]
 ignore = ["E731", "E741"]

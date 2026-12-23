@@ -45,7 +45,7 @@ import uuid
 from dataclasses import dataclass, field
 from glob import glob, has_magic
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence, cast
 
 import numpy as np
 import pyarrow as pa
@@ -76,7 +76,7 @@ class ColumnSpec:
 
     @property
     def inner_shape(self) -> tuple[int, ...]:
-        return tuple(self.shape[1:] if self.is_list else self.shape)  # type: ignore[arg-type]
+        return cast(tuple[int, ...], tuple(self.shape[1:] if self.is_list else self.shape))
 
     def arrow_type(self) -> pa.DataType:
         tp = pa.from_numpy_dtype(self.dtype)
@@ -120,7 +120,7 @@ class ColumnSpec:
 SEGMENTS = ColumnSpec(np.dtype(np.float32), (None, 2, 2))
 VEC2     = ColumnSpec(np.dtype(np.float64), (2,))
 
-COLUMNS: dict[str, ColumnSpec] = {
+COLUMNS: dict[str, ColumnSpec] = {  # ty: ignore[invalid-assignment]  # gridmap_cells is filled in below
     'item_num':         ColumnSpec(np.dtype(np.int64), ()),
     'scan_position':    VEC2,
     'scan_points':      ColumnSpec(np.dtype(np.float32), (None, 2)),
@@ -131,7 +131,7 @@ COLUMNS: dict[str, ColumnSpec] = {
     'gridmap_rotation': ColumnSpec(np.dtype(np.float64), ()),
     'gridmap_rotmat':   ColumnSpec(np.dtype(np.float64), (2, 2)),
     'gridmap_scale':    VEC2,
-    'gridmap_cells':    None,  # type: ignore[dict-item]  # shape from the config, see schema_columns()
+    'gridmap_cells':    None,  # shape from the config, see schema_columns()
     'input_segments':   SEGMENTS,
     'predict_segments': SEGMENTS,
 }
@@ -154,7 +154,7 @@ def to_arrow(arrays: Sequence[np.ndarray], spec: ColumnSpec) -> pa.Array:
         assert flat.shape[1:] == spec.shape, (flat.shape, spec)
         if not spec.shape:
             return pa.array(flat, type=tp)
-        return pa.FixedSizeListArray.from_arrays(pa.array(flat.reshape(-1)), int(np.prod(spec.shape)))
+        return pa.FixedSizeListArray.from_arrays(pa.array(flat.reshape(-1)), int(np.prod(spec.inner_shape)))
     inner   = spec.inner_shape
     lengths = np.array([len(a) for a in arrays], dtype=np.int64)
     offsets = np.zeros(len(arrays) + 1, dtype=np.int32)
@@ -430,7 +430,7 @@ def expand_paths(spec: Iterable[str | os.PathLike[str]]) -> list[Path]:
     for thing in map(str, spec):
         if thing.startswith('@'):
             pathstrs = Path(thing[1:]).read_text().splitlines()
-        elif has_magic(thing):  # type: ignore[attr-defined]
+        elif has_magic(thing):
             pathstrs = sorted(glob(thing))
         else:
             pathstrs = [thing]
@@ -480,7 +480,7 @@ class Writer:
         self._writer  = pa.ipc.new_file(self._sink, self.schema)
         self._pending: dict[str, list[np.ndarray]] = {name: [] for name in self.columns}
 
-    def write(self, rows: Mapping[str, Sequence[np.ndarray]]) -> None:
+    def write(self, rows: Mapping[str, Sequence[np.ndarray] | np.ndarray]) -> None:
         "Append rows given as one sequence of per-row arrays per column"
         if set(rows) != set(self.columns):
             raise ValueError(f'columns {sorted(rows)} != {sorted(self.columns)}')

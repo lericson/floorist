@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import (Iterable, Iterator, Literal, Mapping, TypeAlias, TypedDict,
                     cast)
 
-import logcolor  # type: ignore[import-untyped]
+import logcolor
 import numpy as np
 import numpy_madvise
-from scipy import ndimage  # type: ignore[import-untyped]
-from scipy.cluster.vq import kmeans2  # type: ignore[import-untyped]
-from sklearn.cluster import DBSCAN  # type: ignore[import-untyped]
+from scipy import ndimage
+from scipy.cluster.vq import kmeans2
+from sklearn.cluster import DBSCAN
 
 from ..config import Config, DatasetConfig, parse_args
 from ..dataset import Dataset, write_sidecar
@@ -202,7 +202,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
     min_pixels = 3
     label_num_pixels = ndimage.labeled_comprehension(
         np.ones_like(labels), labels, label_inds, np.sum, int, 0)
-    keep = min_pixels <= label_num_pixels
+    keep = label_num_pixels >= min_pixels
 
     log.debug('  removing %d small frontiers', len(label_inds[~keep]))
 

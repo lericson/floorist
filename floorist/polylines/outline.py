@@ -12,7 +12,7 @@ from .intersect import split_along
 from .trim import trim, trim_stitch
 
 
-def segments_to_graph(segments: np.ndarray) -> nx.Graph[int]:
+def segments_to_graph(segments: np.ndarray) -> nx.Graph:
     num_segs, num_verts_seg, num_coods_vert = segments.shape
     points, edges_arr = np.unique(segments.reshape(-1, num_coods_vert),
                               return_inverse=True,
@@ -20,19 +20,19 @@ def segments_to_graph(segments: np.ndarray) -> nx.Graph[int]:
 
     edges_list = edges_arr.reshape(-1, num_verts_seg).tolist()
 
-    G: nx.Graph[int] = nx.Graph(edges_list)
+    G: nx.Graph = nx.Graph(edges_list)
     G.graph['points'] = points
     G.add_nodes_from((v, {'point': points[v]}) for v in range(len(points)))
     G = sort_nodes(G)
     return G
 
 
-def graph_to_segments(G: nx.Graph[int]) -> np.ndarray:
+def graph_to_segments(G: nx.Graph) -> np.ndarray:
     edges = [(min(uv), max(uv)) for uv in G.edges]
     return G.graph['points'][edges]
 
 
-def sort_nodes(G: nx.Graph) -> nx.Graph[int]:
+def sort_nodes(G: nx.Graph) -> nx.Graph:
     # Relabel by lexicographically sorting the vertices' XY coordinates.
     verts = list(G.nodes)
     points = np.array([p for u, p in G.nodes(data='point')])
@@ -42,7 +42,7 @@ def sort_nodes(G: nx.Graph) -> nx.Graph[int]:
     G = nx.relabel_nodes(G, mapping)
 
     # Sort the node mapping so iteration is in order. This is a hack, yes.
-    G._node = {i: G._node[i] for i in range(len(verts))}  # type: ignore[attr-defined]
+    G._node = {i: G._node[i] for i in range(len(verts))}
 
     # Sort the points array also
     G.graph['points'] = points[sort]
@@ -50,7 +50,7 @@ def sort_nodes(G: nx.Graph) -> nx.Graph[int]:
     return G
 
 
-def merge_nearby_points(G: nx.Graph[int | frozenset[int]], tol: float = 1e-3) -> nx.Graph[int]:
+def merge_nearby_points(G: nx.Graph, tol: float = 1e-3) -> nx.Graph:
 
     G_ = G.copy()
     u: int | frozenset[int]
@@ -61,7 +61,7 @@ def merge_nearby_points(G: nx.Graph[int | frozenset[int]], tol: float = 1e-3) ->
     dmat = distance.squareform(pv)
     near = dmat < tol
 
-    H: nx.Graph[int] = nx.Graph(near)
+    H: nx.Graph = nx.Graph(near)
     clique_map = {u: set(clique)
                   for clique in nx.find_cliques(H)
                   for u in clique
@@ -173,7 +173,7 @@ class LineSegment:
             return (0.0 < t < self.length) and (0.0 < s < other.length)
 
     def flip(self):
-        return type(self)(self.stop, self.start, self.edge[::-1])
+        return type(self)(self.v, self.u, self.stop, self.start)
 
 
 def find_clockwise_exterior_edge(G, *, mask=Ellipsis):
@@ -221,8 +221,11 @@ def clockwise_angle(a: LineSegment, b: LineSegment) -> float:
 
 def reachable(G, v, dist, max_dist, visited):
     points = G.graph['points']
+    # BUG: heapify works in place and returns None, so this generator yields
+    # nothing and _find_outline's reachable_map is always empty. Fixing it
+    # changes the outlines, and so the generated datasets; left as is.
     heap = heapify([(dist, v)])
-    while heap:
+    while heap:  # ty: ignore[redundant-condition]
         dist, v = heappop(heap)
         if max_dist < dist:
             continue

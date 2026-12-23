@@ -154,10 +154,10 @@ def dilate_occupied_into_unknown(ogm_cells) -> None:
     ogm_cells[occupy_cells] = OG_OCCUPIED
 
 
-def recover_all(ogm_cells, scale) -> list[np.ndarray]:
+def recover_all(ogm_cells: torch.Tensor, scale) -> list[np.ndarray]:
     dilate_occupied_into_unknown(ogm_cells)
     ogm_unknown = ogm_cells == OG_UNKNOWN
-    ogm_occupied = 0 < (ogm_cells & OG_OCCUPIED)
+    ogm_occupied = (ogm_cells & OG_OCCUPIED) > 0
     recovered_grids, masks = march(ogm_occupied.float(), mask=ogm_unknown)
     recovered_grids *= scale
     return [grid[mask].numpy(force=True) for (grid, mask) in zip(recovered_grids, masks)]

@@ -138,6 +138,8 @@ def render_gridmap(scans,
     last_scan = scans[-1] if scans else None
 
     if origin is None:
+        if last_scan is None:
+            raise ValueError('no scans to take the origin from')
         origin = last_scan.position
 
     if recover_axes is not None:
@@ -148,6 +150,8 @@ def render_gridmap(scans,
 
     if isinstance(rotmat, str):
         if rotmat == 'recover':
+            if last_scan is None:
+                raise ValueError('no scans to recover the axis alignment from')
             rotmat = recover_axis_alignment(last_scan.points, last_scan.hits).T
         elif rotmat == 'eye':
             rotmat = np.eye(2)

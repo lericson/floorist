@@ -69,8 +69,8 @@ def _draw_line_accurate(image, r0, c0, r1, c1, color):
     if a0 <= a1:
         aa = a = a0
         for i in range(n + 1):
-            pnt(b, aa, color)
-            pnt(b,  a, color)
+            pnt(b, aa)
+            pnt(b,  a)
             aa = a
             a += 1
             b += d
@@ -202,7 +202,7 @@ def rasterize_segs(segs: np.ndarray,
                    image_or_shape: tuple[int, ...] | np.ndarray,
                    *,
                    dtype: npt.DTypeLike | None = None,
-                   color: float = 0.0,
+                   color: float | np.number = 0.0,
                    conservative: bool = False) -> np.ndarray:
     "Rasterize *segs* (N, 2, 2) with coordinates in [-0.5, 0.5]."
     if isinstance(image_or_shape, tuple):
@@ -227,7 +227,7 @@ def figure_to_ndarray(fig=None):
     if fig is None:
         fig = plt.gcf()
     fig.canvas.draw()
-    buf, (w, h) = fig.canvas.print_to_buffer()
+    buf, (w, h) = fig.canvas.print_to_buffer()  # ty: ignore[missing-union-attribute]  # Agg canvas
     im = np.frombuffer(buf, dtype=np.uint8)
     im = im.reshape((h, w, 4))
     return im

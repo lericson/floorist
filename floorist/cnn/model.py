@@ -4,7 +4,7 @@ from typing import Mapping
 import torch
 from torch import nn
 from torch.nn import functional as F
-from torchvision.models._api import get_model, register_model  # type: ignore[import-untyped]
+from torchvision.models._api import get_model, register_model
 
 from ..config import CNNConfig
 from ..g2 import model, vit
@@ -77,7 +77,7 @@ def resnet101_dilate(num_classes, **kw):
 
 @register_model()
 def vit_l_11_diy(num_classes, weights=None, **kw):
-    from torchvision.models.vision_transformer import VisionTransformer  # type: ignore[import-untyped]
+    from torchvision.models.vision_transformer import VisionTransformer
     # One class per pixel of a square image
     h = isqrt(num_classes)
     assert h*h == num_classes

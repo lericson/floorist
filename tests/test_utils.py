@@ -30,7 +30,7 @@ def test_ema():
 
 
 def test_nb_isclose():
-    from numba import njit  # type: ignore
+    from numba import njit
     @njit
     def both(a, b):
         return (np.isclose(a, b), np.allclose(a, b))

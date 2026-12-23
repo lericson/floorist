@@ -134,7 +134,7 @@ class VertexSequenceDecoder(nn.Module):
 
         verts = tokens - NUM_CODE_TOKENS
 
-        assert torch.all(0 <= verts)
+        assert torch.all(verts >= 0)
         assert torch.all(verts < self.num_vertex_tokens)
 
         verts = self.vertex_grid_inds_flat[verts]
@@ -288,7 +288,7 @@ class SequenceEmbedding(nn.Module):
         num_segs = min((num_tokens - 1) // NUM_VERTICES_PER_SEGMENT + 1, self.max_num_segments)
         num_verts = num_segs * NUM_VERTICES_PER_SEGMENT
         assert tokens[0] == TOK_START
-        assert torch.all(NUM_CODE_TOKENS <= tokens[1:][:num_verts])
+        assert torch.all(tokens[1:][:num_verts] >= NUM_CODE_TOKENS)
 
         vert_embed  = seq_embed[1:][:num_verts]
         vert_embed  = vert_embed.reshape(num_segs, NUM_VERTICES_PER_SEGMENT, self.embed_dim)
@@ -300,9 +300,12 @@ class SequenceEmbedding(nn.Module):
 
         return seq_embed
 
-    def forward_batch(self, seqs):
+    def forward_batch(self, seqs, *, embed_stop=False):
         """Same as torch.stack([self(seq) for seq in seqs]), in one pass.
-        *seqs* is a list of 1-D token tensors, or a 2-D tensor."""
+        *seqs* is a list of 1-D token tensors, or a 2-D tensor. With
+        *embed_stop*, the first STOP token is not zeroed like the padding after
+        it, but embedded with the segment number embedding of the segment it
+        would start, so it tells how many segments the sequence has."""
 
         T = self.max_num_tokens
 
@@ -331,6 +334,7 @@ class SequenceEmbedding(nn.Module):
         vert_idx = (pos - 1).clamp(min=0) % NUM_VERTICES_PER_SEGMENT
         seg_idx  = (pos - 1).clamp(min=0) // NUM_VERTICES_PER_SEGMENT
         is_vert  = valid & (1 <= pos) & (seg_idx < self.max_num_segments)
+        at_stop  = (pos == lens[:, None]) if embed_stop else torch.zeros_like(valid)
         seg_idx  = seg_idx.clamp(max=self.max_num_segments - 1)
 
         assert torch.all(tokens[:, 0] == TOK_START)
@@ -340,7 +344,9 @@ class SequenceEmbedding(nn.Module):
         seq_embed = self.token_embed(tokens)
         seq_embed = torch.where(is_vert[..., None], seq_embed + self.vert_coord_embed_weight[vert_idx], seq_embed)
         seq_embed = torch.where(is_vert[..., None], seq_embed + self.seg_num_embed_weight[seg_idx], seq_embed)
-        seq_embed = torch.where(valid[..., None], seq_embed, 0.0)
+        if embed_stop:
+            seq_embed = torch.where(at_stop[..., None], seq_embed + self.seg_num_embed_weight[seg_idx], seq_embed)
+        seq_embed = torch.where((valid | at_stop)[..., None], seq_embed, 0.0)
 
         return seq_embed
 

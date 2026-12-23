@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from functools import wraps
 from threading import current_thread
 from time import monotonic as clock
-from typing import Any, Callable, Iterator, TypeVar, cast
+from typing import Any, Callable, Generator, TypeVar, cast
 
 log = logging.getLogger(__name__)
 pre_time_hooks: list[Callable[[], None]]  = []
@@ -31,7 +31,7 @@ def _curr() -> dict[str, Any]:
 
 
 @contextmanager
-def _push(name: str) -> Iterator:
+def _push(name: str) -> Generator:
     tid = current_thread().ident
     prev = _curr()
     _currs[tid] = prev.setdefault(name, {'.name': name})
@@ -42,7 +42,7 @@ def _push(name: str) -> Iterator:
 
 
 @contextmanager
-def timed(name: str) -> Iterator:
+def timed(name: str) -> Generator:
     [f() for f in pre_time_hooks]
     t0 = clock()
     with _push(name) as curr:
@@ -59,7 +59,7 @@ def timed(name: str) -> Iterator:
 
 T = TypeVar('T', bound=Callable)
 def measure_func(f: T) -> T:
-    name = f'{f.__module__}.{f.__name__}'
+    name = f'{f.__module__}.{f.__name__}'  # ty: ignore[missing-attribute]
     _modules.add(f.__module__)
     @wraps(f)
     def measure_wrap(*a, **k):
@@ -90,7 +90,7 @@ def warn_slow(f, max_time, msg='function running slow'):
     name = f'{f.__module__}.{f.__name__}'
     dt = _curr().get(name, {}).get('.lasttime')
     if dt is not None and dt > max_time:
-        log.warn(f'{msg} (%.5gs)', dt)
+        log.warning(f'{msg} (%.5gs)', dt)
 
 
 def print_summary(curr=_roots, indent='', file=None):

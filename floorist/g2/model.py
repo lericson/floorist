@@ -197,7 +197,9 @@ class AutoRegressiveModel(nn.Module):
             # padding up to max_num_tokens become zero vectors. Without
             # mask_memory, cross-attention attends to those zeros as
             # max_num_tokens - 1 - 2*num_segments identical keys (the key and
-            # value biases); Floorist's trained weights depend on that.
+            # value biases); Floorist's trained weights depend on that. With
+            # mask_memory, STOP is embedded (with the number of segments) and
+            # only the padding after it is masked.
             contexts.sequence = self.context_segemb.sequences(contexts.segments)
 
         tokens, pos, pad = [], [], []
@@ -209,15 +211,16 @@ class AutoRegressiveModel(nn.Module):
             pad.append(torch.zeros(tokens[-1].shape[:2], dtype=torch.bool, device=tokens[-1].device))
 
         if 'context_segments' in self.modalities:
-            tokens.append(self.context_segemb.forward_batch(contexts.sequence))
+            tokens.append(self.context_segemb.forward_batch(contexts.sequence, embed_stop=self.mask_memory))
             if self.rope2d or self.mask_memory:
                 seqs = nn.utils.rnn.pad_sequence(list(contexts.sequence), batch_first=True,
                                                  padding_value=TOK_STOP)
                 seqs = nn.functional.pad(seqs, (0, tokens[-1].shape[-2] - seqs.shape[-1]), value=TOK_STOP)
                 if self.rope2d:
                     pos.append(self.token_pos(seqs))
-                # START and the vertices are real; STOP and everything after it is padding.
-                pad.append(0 < torch.cumsum(seqs == TOK_STOP, dim=-1))
+                # START, the vertices and the first STOP (embedded with the
+                # number of segments) are real; everything after it is padding.
+                pad.append(1 < torch.cumsum(seqs == TOK_STOP, dim=-1))
 
         # Concatenate along sequence dimension.
         return (torch.concat(tokens, dim=-2),

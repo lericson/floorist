@@ -163,3 +163,17 @@ def test_memory_mask_drops_padding(name):
 def test_floorist_has_no_memory_mask():
     m, cfg = tiny_model('floorist')
     assert not m.mask_memory and m.encode_contexts(random_contexts(cfg, 1))[2] is None
+
+
+def test_memory_mask_keeps_start_vertices_and_stop():
+    "With mask_memory, the visible context is START, 2N vertices and STOP, which tells N"
+    m, cfg = tiny_model('flooral')
+    num_image = None
+    for n in (0, 3):
+        contexts = random_contexts(cfg, 1, num_segments=n)
+        with torch.no_grad():
+            emb, _, pad = m.encode_contexts(contexts)
+            num_image = num_image or int(emb.shape[1] - m.context_segemb.max_num_tokens)
+            assert int((~pad[0, num_image:]).sum()) == 1 + 2*n + 1
+            stop = emb[0, num_image + 1 + 2*n]
+            assert stop.abs().sum() > 0

@@ -1,7 +1,10 @@
+from typing import cast
+
 import numpy as np
 
 from ..polylines import rasterize_segs
 from ..polylines import njit
+from .located_grid import LocatedGrid
 
 
 def dilate2d(grid: np.ndarray, *, func=np.add) -> np.ndarray:
@@ -11,14 +14,14 @@ def dilate2d(grid: np.ndarray, *, func=np.add) -> np.ndarray:
     return out
 
 
-def render_segs(segs: np.ndarray) -> np.ndarray:
+def render_segs(segs: LocatedGrid) -> LocatedGrid:
     im    = rasterize_segs(segs, (*segs.scale_ij, 1))
     im    = im.view(type(segs))
     im.__array_finalize__(segs)
     ogrid = np.squeeze(im) < 0.5
     ogrid = dilate2d(ogrid, func=np.bitwise_or)
     ogrid = dilate2d(ogrid, func=np.bitwise_or)
-    return ogrid.astype(np.float32)
+    return cast(LocatedGrid, ogrid.astype(np.float32))  # squeeze, copy and astype keep the subclass
 
 
 @njit
@@ -60,7 +63,7 @@ def _wave_prop(grid, di=1.0, dj=1.0, truncate_dist=np.inf, copy=False):
     return n_update, grid_out
 
 
-def distance_grid(wall_segs, *, truncate_dist=np.inf):
+def distance_grid(wall_segs: LocatedGrid, *, truncate_dist=np.inf):
     "Compute distance grid from occupancy grid"
     grid = render_segs(wall_segs)
     h, w = grid.shape

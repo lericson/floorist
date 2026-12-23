@@ -117,7 +117,7 @@ class UNetFPN(nn.Module):
 
         super().__init__()
 
-        from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork  # type: ignore[import-untyped]
+        from torchvision.ops.feature_pyramid_network import FeaturePyramidNetwork
 
         self.n_channels = n_channels
         self.n_classes = n_classes

@@ -260,7 +260,7 @@ def main(args=None) -> None:
                     filename = Path(f'output/out_{step:09d}_{j:02d}_{{i:02d}}.{{ext}}')
                     filename.parent.mkdir(exist_ok=True)
                     batch = next(validate_batches)
-                    if target_modality == 'target_segments':
+                    if target_modality == 'target_segments' and isinstance(cfg.model, FlooristConfig):
                         _sample_segments(model, batch, filename=fspath(filename),
                                          dataset_scale=cfg.dataset.dataset_scale,
                                          max_num_segments=cfg.model.max_num_segments_embed)

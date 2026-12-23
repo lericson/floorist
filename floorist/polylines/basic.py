@@ -21,11 +21,14 @@ LineSegmentArray: TypeAlias = np.ndarray
 
 @runtime_checkable
 class MPLPathLike(Protocol):
+    # Class constants; matplotlib's stub declares them as instance attributes.
     MOVETO:   Any
     LINETO:   Any
-    codes:    npt.ArrayLike | None
-    vertices: npt.ArrayLike
-    def __init__(self, vertices, codes=None, closed=False, readonly=False): ...
+    @property
+    def codes(self) -> npt.ArrayLike | None: ...
+    @property
+    def vertices(self) -> npt.ArrayLike: ...
+    def __init__(self, vertices, codes=None): ...
     def contains_points(self, points, transform=None, radius=0.0): ...
 
 
@@ -59,11 +62,11 @@ class PathBuilder:
 
     def move_to(self, vertex):
         self.vertices.append(vertex)
-        self.codes.append(self.path_cls.MOVETO)
+        self.codes.append(self.path_cls.MOVETO)  # ty: ignore[missing-attribute]
 
     def line_to(self, vertex):
         self.vertices.append(vertex)
-        self.codes.append(self.path_cls.LINETO)
+        self.codes.append(self.path_cls.LINETO)  # ty: ignore[missing-attribute]
 
     def is_cursor_at(self, vertex):
         return bool(self) and np.allclose(self.last_vertex, vertex)
@@ -133,7 +136,7 @@ def plot_path(path: MPLPathLike | Sequence[PolyLine | PolyLineArray] | LineSegme
     fig = plt.gcf() if fig is None else fig
     ax  = fig.gca() if ax is None else ax
 
-    color = ax._get_patches_for_fill.get_next_color() if color is None else color
+    color = ax._get_patches_for_fill.get_next_color() if color is None else color  # ty: ignore[missing-union-attribute]
 
     kw.setdefault('facecolor', 'None')
 
@@ -217,7 +220,7 @@ def polylines_to_path(polylines: Iterable[PolyLine | PolyLineArray] | LineSegmen
     return MPLPath(np.array(verts).reshape(-1, 2), codes)
 
 
-def polyline_length(pl: PolyLine):
+def polyline_length(pl: PolyLine | PolyLineArray):
     return np.sum(np.linalg.norm(np.diff(pl, axis=0), axis=-1))
 
 
@@ -286,7 +289,7 @@ def interpolate_polyline(line, dt, *, error_on_outside=False,
         t_rel = (t - t_start) / arclen if 0 < arclen else np.nan
 
         if 0.0 <= t_rel < 1.0:
-            line_out.append((1.0 - t_rel)*start + t_rel*stop)
+            line_out.append((1.0 - t_rel)*start + t_rel*stop)  # ty: ignore[unsupported-operator]  # start is set once 0 < arclen
             interp_indices.append(len(line_out)-1)
             t = next(time_it, None)
 

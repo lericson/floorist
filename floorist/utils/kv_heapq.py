@@ -1,5 +1,5 @@
 import numpy as np
-import numba as nb  # type: ignore
+import numba as nb
 
 
 spec = [('length', nb.int64),

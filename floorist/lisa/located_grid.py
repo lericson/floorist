@@ -1,3 +1,4 @@
+from typing import Any
 from warnings import warn
 
 import numpy as np
@@ -9,6 +10,13 @@ class LocatedGrid(np.ndarray):
     Coordinate transformations are defined relative to a "norm" coordinate
     system, a unit square with its center at the origin.
     """
+
+    # Set in __new__ and __array_finalize__; None for a grid without a location.
+    origin_xy: Any
+    rotmat_xy: Any
+    scale_xy:  Any
+    scale_ij:  Any
+    ttype:     Any
 
     def __new__(cls, arr, center_xy=None, origin_xy=None, rotmat_xy=None,
                 scale_xy=None, scale_ij=None, ttype=np.float_):
@@ -25,7 +33,7 @@ class LocatedGrid(np.ndarray):
         if origin_xy is not None and scale_xy is None:
             raise ValueError('must pass scale_xy if origin_xy is given')
 
-        if scale_xy.shape != origin_xy.shape:
+        if scale_xy is not None and origin_xy is not None and scale_xy.shape != origin_xy.shape:
             raise ValueError('origin_xy and scale_xy must have same shape')
 
         obj           = np.asarray(arr).view(cls)
@@ -102,7 +110,7 @@ class LocatedGrid(np.ndarray):
         im.set_data(self)
         im.set_clip_path(ax.patch)
         im.set_extent(im.get_extent())
-        im._scale_norm(None, vmin, vmax)
+        im._scale_norm(None, vmin, vmax)  # ty: ignore[missing-attribute]
         ax.add_image(im)
         return im
 

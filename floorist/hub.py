@@ -14,11 +14,15 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from . import config
-from .config import Config
+from .config import Config, FlooristConfig
+
+if TYPE_CHECKING:
+    from .g2.model import AutoRegressiveModel
 
 CONFIG_NAME  = 'config.json'
 WEIGHTS_NAME = 'model.safetensors'
@@ -41,7 +45,7 @@ def save_pretrained(model: torch.nn.Module, cfg: Config, directory: str | Path) 
 
 def from_pretrained(name_or_path: str | Path, *, subfolder: str | None = None,
                     revision: str | None = None, device=None,
-                    dtype=None) -> tuple[torch.nn.Module, Config]:
+                    dtype=None) -> tuple[AutoRegressiveModel, Config]:
     "The model in eval mode and its config, from a directory or a Hub repository id"
     from safetensors.torch import load_model
     from .g2.model import model_from_config
@@ -62,6 +66,8 @@ def from_pretrained(name_or_path: str | Path, *, subfolder: str | None = None,
         raise ValueError(f'{config_file} is not a Floorist config')
     overrides = [] if device is None else [('global.device', str(device))]
     cfg = config.resolve(obj['config'], overrides)
+    if not isinstance(cfg.model, FlooristConfig):
+        raise ValueError(f'{config_file}: model {cfg.global_.model} is not a Floorist model')
 
     model = model_from_config(cfg.model, device=cfg.device if device is None else device,
                               dtype=cfg.dtype if dtype is None else dtype)
@@ -77,6 +83,8 @@ def main(args=None) -> None:
     parser.add_argument('out_dir', type=Path, metavar='OUT_DIR')
     cfg, ns = config.parse_args(args, parser=parser)
     cfg = cfg.replace(global_={'device': 'cpu'})
+    if not isinstance(cfg.model, FlooristConfig):
+        parser.error(f'model {cfg.global_.model} is not a Floorist model')
     model = model_from_config(cfg.model, device='cpu', dtype=cfg.dtype)
     model.load_state_dict(torch.load(cfg.training.model_filename, map_location='cpu'), strict=True)
     save_pretrained(model, cfg, ns.out_dir)

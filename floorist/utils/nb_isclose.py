@@ -2,7 +2,7 @@
 
 
 import numpy as np
-from numba.core.extending import overload, register_jitable  # type: ignore
+from numba.core.extending import overload, register_jitable
 
 
 @register_jitable

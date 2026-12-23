@@ -124,8 +124,11 @@ train/test split by building.
       to the 400 image tokens. Kept as is (the trained weights depend on it);
       now a comment. The 2023 code had the same: only the target was masked
       (`tgt_mask`, `tgt_key_padding_mask`), never the memory.
-- [x] `model.mask_memory`: a memory key padding mask (STOP and padding out of
-      cross-attention, START kept). On for `flooral` (new models only), off
+- [x] `model.mask_memory`: a memory key padding mask (the padding after the
+      context's STOP out of cross-attention). STOP itself is embedded, as the
+      STOP token embedding plus the segment number embedding of segment N, so
+      it tells the number of context segments; Floorist zeroed it, so its
+      STOP row in the token table was never used. On for `flooral` (new models only), off
       for `floorist` and `flooral_rztx`; old run configs load with it off.
       The ONNX export supports it (encoder output `memory_bias`, decoder
       input of the same name). Untested in training so far.

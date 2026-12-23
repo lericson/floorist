@@ -7,6 +7,11 @@ from typing import (Any, ClassVar, Collection, Generic, Iterable, Iterator,
 import numpy as np
 import torch
 
+# Example has methods named torch, which shadow the module in its class scope.
+Tensor: TypeAlias = torch.Tensor
+Device: TypeAlias = torch.device
+DType:  TypeAlias = torch.dtype
+
 Modality: TypeAlias = Literal['context_segments', 'context_gridmap',
                               'target_segments', 'target_gridmap']
 
@@ -89,18 +94,18 @@ class Example(Generic[ArrayTypeA]):
 
         _zip_fields: ClassVar[Iterable[str]] = 'image', 'segments'
 
-        def numpy(self: Example.Modalities[torch.Tensor], force: bool = False) -> Example.Modalities[np.ndarray]:
+        def numpy(self: Example.Modalities[Tensor], force: bool = False) -> Example.Modalities[np.ndarray]:
             image    = self.image.numpy(force=force)    if self.image is not None else None
             segments = self.segments.numpy(force=force) if self.segments is not None else None
             sequence = self.sequence.numpy(force=force) if self.sequence is not None else None
             cls = Example.Modalities[np.ndarray]
             return cls(image=image, segments=segments, sequence=sequence)
 
-        def torch(self: Example.Modalities[np.ndarray], device: torch.device | None = None, dtype: torch.dtype | None = None) -> Example.Modalities[torch.Tensor]:
+        def torch(self: Example.Modalities[np.ndarray], device: Device | None = None, dtype: DType | None = None) -> Example.Modalities[Tensor]:
             image    = torch.as_tensor(self.image, device=device)    if self.image is not None else None
             segments = torch.as_tensor(self.segments, device=device, dtype=dtype) if self.segments is not None else None
             sequence = torch.as_tensor(self.sequence, device=device) if self.sequence is not None else None
-            cls = Example.Modalities[torch.Tensor]
+            cls = Example.Modalities[Tensor]
             return cls(image=image, segments=segments, sequence=sequence)
 
         @classmethod
@@ -113,13 +118,13 @@ class Example(Generic[ArrayTypeA]):
             segments = item[segments_key] if segments_key in item else None
             return cls(image=image, segments=segments)
 
-    def numpy(self: Example[torch.Tensor], force: bool = False) -> Example[np.ndarray]:
+    def numpy(self: Example[Tensor], force: bool = False) -> Example[np.ndarray]:
         ctx_np = self.context.numpy(force=force)
         tgt_np = self.target.numpy(force=force)
         smp_np = self.sample.numpy(force=force)
         return Example(context=ctx_np, target=tgt_np, sample=smp_np)
 
-    def torch(self: Example[np.ndarray], device: torch.device | None = None, dtype: torch.dtype | None = None) -> Example[torch.Tensor]:
+    def torch(self: Example[np.ndarray], device: Device | None = None, dtype: DType | None = None) -> Example[Tensor]:
         ctx_th = self.context.torch(device=device, dtype=dtype)
         tgt_th = self.target.torch(device=device, dtype=dtype)
         smp_th = self.sample.torch(device=device, dtype=dtype)

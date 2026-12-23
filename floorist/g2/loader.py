@@ -66,7 +66,7 @@ def prefetch(it: Iterator[R], maxsize: int = 5) -> Iterator[R]:
                     try:
                         item = queue.get(timeout=1.0)
                     except Empty:
-                        log.warn('prefetech: waiting for queue.get()')
+                        log.warning('prefetch: waiting for queue.get()')
                     else:
                         break
                 else:

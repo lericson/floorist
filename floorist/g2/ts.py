@@ -51,5 +51,5 @@ class EMA(TS):
         y = x + self.alpha*(yp - x)
         return super()._1step(yp=yp, x=y)
 
-    def _new(self, y):
-        return super()._new(y=y, alpha=self.alpha)
+    def _new(self, y, **kwargs):
+        return super()._new(y=y, alpha=self.alpha, **kwargs)

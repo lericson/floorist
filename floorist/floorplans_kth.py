@@ -67,7 +67,7 @@ def dump_svg(floorplan: FloorPlan,
              file,
              *,
              image_path: Path | None = None,
-             image_href: str = 'embed',
+             image_href: str | None = 'embed',
              xml_declaration: bool = True,
              encoding: str = 'unicode'):
 
@@ -174,7 +174,7 @@ def load_svg(filepath: Path) -> FloorPlan:
     tree = ET.parse(filepath)
     root = tree.getroot()
 
-    qnames, namespaces = ET._namespaces(root)  # type: ignore[attr-defined]
+    qnames, namespaces = ET._namespaces(root)  # ty: ignore[missing-attribute]
     def visit(el):
         el.tag = qnames[el.tag]
         el.attrib = {qnames[k]: v for k, v in el.attrib.items()}
@@ -310,7 +310,7 @@ _ap_xml2svg.add_argument('filenames', nargs='+', type=Path, help='XML files to s
 
 
 def main():
-    import logcolor  # type: ignore
+    import logcolor
     args = _ap.parse_args()
     logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
 
