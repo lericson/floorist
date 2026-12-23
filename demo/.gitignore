@@ -1,3 +1,4 @@
 node_modules/
 model/
 test/e2e.png
+vendor/

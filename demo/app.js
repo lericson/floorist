@@ -22,6 +22,27 @@ document.body.appendChild(app.canvas);
 const config = await loadConfig();
 const {H, W, H_per_s, W_per_s, lidar, floorplans} = config;
 
+// onnxruntime-web from vendor/onnxruntime-web/ if tools/fetch_ort.sh put it
+// there, else from jsdelivr.
+const ORT_VERSION = '1.31.1';
+async function onnxruntimeBase() {
+    const local = new URL('vendor/onnxruntime-web/', location.href).href;
+    try {
+        const resp = await fetch(local + 'VERSION', {cache: 'no-cache'});
+        if (resp.ok && (await resp.text()).trim() === ORT_VERSION) return local;
+    } catch (e) {}
+    return `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
+}
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error(`could not load ${src}`));
+        document.head.appendChild(script);
+    });
+}
+
 // The model loads in the background; predictions wait for it.
 const status = document.querySelector('.status');
 function setStatus(text) { if (status) status.textContent = text; }
@@ -38,10 +59,14 @@ const modelReady = (async () => {
         setStatus(`Starting onnxruntime (${name})…`);
         return bytes;
     };
-    ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
     // ?ep=webgpu tries WebGPU. WebAssembly is the default: in headless Firefox
     // it was 6x faster per token and loaded in seconds rather than minutes.
-    const providers = params.get('ep') === 'webgpu' ? [['webgpu'], ['wasm']] : [['wasm']];
+    const webgpu = params.get('ep') === 'webgpu';
+    const providers = webgpu ? [['webgpu'], ['wasm']] : [['wasm']];
+    setStatus('Loading onnxruntime…');
+    const ortBase = await onnxruntimeBase();
+    await loadScript(ortBase + (webgpu ? 'ort.all.min.js' : 'ort.wasm.min.js'));
+    ort.env.wasm.wasmPaths = ortBase;
     let lastError;
     for (const executionProviders of providers) {
         try {

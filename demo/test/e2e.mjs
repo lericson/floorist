@@ -8,7 +8,8 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json',
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
+               '.wasm': 'application/wasm', '.json': 'application/json',
                '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.onnx': 'application/octet-stream'};
 const server = http.createServer((req, res) => {
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
