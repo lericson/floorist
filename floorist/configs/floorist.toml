@@ -81,15 +81,18 @@ base = "floorist"
 type = "flooral"
 canonical_endpoints = true
 vertex_embedding = "fourier"
+mask_memory = true
 
 [models.flooral.decoder]
 layer = "prenorm"
 
 # Flooral with Floorist's own decoder layer and vertex table, which is what
-# floorist.g2.to_flooral converts Floorist weights to.
+# floorist.g2.to_flooral converts Floorist weights to (trained without the
+# memory mask).
 [models.flooral_rztx]
 base = "flooral"
 vertex_embedding = "table"
+mask_memory = false
 
 [models.flooral_rztx.decoder]
 layer = "rztx"

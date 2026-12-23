@@ -332,6 +332,12 @@ class FlooristConfig(ModelConfig):
     # ~14 % of its loss on it.
     canonical_endpoints: bool = False
 
+    # Mask the context's STOP token and padding out of cross-attention.
+    # Floorist did not: they are zero vectors, so every query also attends to
+    # their many identical keys (the key bias), a sink whose weight grows with
+    # the number of empty context positions.
+    mask_memory: bool = False
+
     image_encoder: ImageEncoderConfig
     decoder:       DecoderConfig
 

@@ -122,8 +122,13 @@ train/test split by building.
       Cross-attention has no key padding mask, so the model attends to
       `1001 - 2*num_segments` identical zero keys (key and value biases) next
       to the 400 image tokens. Kept as is (the trained weights depend on it);
-      now a comment. A memory key padding mask would be a modelling change for
-      a new model.
+      now a comment. The 2023 code had the same: only the target was masked
+      (`tgt_mask`, `tgt_key_padding_mask`), never the memory.
+- [x] `model.mask_memory`: a memory key padding mask (STOP and padding out of
+      cross-attention, START kept). On for `flooral` (new models only), off
+      for `floorist` and `flooral_rztx`; old run configs load with it off.
+      The ONNX export supports it (encoder output `memory_bias`, decoder
+      input of the same name). Untested in training so far.
 - [ ] Decide what of `RESEARCH.md` and `TODO.md` goes public. Suggestion:
       keep `RESEARCH.md` (as notes), turn the open TODO items into GitHub
       issues and delete `TODO.md`.

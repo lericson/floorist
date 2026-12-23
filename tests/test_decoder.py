@@ -143,3 +143,23 @@ def test_pretrained_floorist_loss():
     with torch.no_grad():
         losses = [float(m.loss(b).nll) for b in batches]
     assert np.mean(losses) == pytest.approx(1.14517, abs=2e-5)
+
+
+@pytest.mark.parametrize('name', ['flooral', 'flooral_vfourier_rztx'])
+def test_memory_mask_drops_padding(name):
+    "With mask_memory, the logits are those of a memory without the STOP token and padding"
+    m, cfg = tiny_model(name)
+    assert m.mask_memory
+    contexts = random_contexts(cfg, 1)
+    seqs = random_tokens(m, 1, 9)
+    with torch.no_grad():
+        emb, pos, pad = m.encode_contexts(contexts)
+        assert pad is not None and pad.any() and not pad.all()
+        masked = m.logits((emb, pos, pad), list(seqs))
+        trimmed = m.logits((emb[:, ~pad[0]], None, None), list(seqs))
+    assert torch.allclose(masked, trimmed, atol=1e-5)
+
+
+def test_floorist_has_no_memory_mask():
+    m, cfg = tiny_model('floorist')
+    assert not m.mask_memory and m.encode_contexts(random_contexts(cfg, 1))[2] is None

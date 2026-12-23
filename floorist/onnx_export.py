@@ -81,9 +81,17 @@ class Encoder(nn.Module):
     def forward(self, gridmap, context_tokens):
         m = self.model
         chroma, vit = m.image_encoder
-        memory = torch.concat((vit(bit_planes(chroma, gridmap)),
-                               embed_tokens(m.context_segemb.embed, context_tokens)), dim=-2)
-        return tuple(t for layer in m.decoder.layers for t in cross_kv(layer, memory))
+        image = vit(bit_planes(chroma, gridmap))
+        memory = torch.concat((image, embed_tokens(m.context_segemb.embed, context_tokens)), dim=-2)
+        cross = tuple(t for layer in m.decoder.layers for t in cross_kv(layer, memory))
+        if not m.mask_memory:
+            return cross
+        # With mask_memory, an additive mask (1, 1, 1, M) for cross-attention:
+        # 0 for the image tokens, START and the vertices, -inf from STOP on.
+        pad = torch.concat((torch.zeros(image.shape[:2], dtype=torch.bool, device=image.device),
+                            0 < torch.cumsum((context_tokens == TOK_STOP).long(), dim=-1)), dim=-1)
+        memory_bias = torch.zeros(pad.shape).masked_fill(pad, float('-inf'))[:, None, None, :]
+        return (*cross, memory_bias)
 
 
 class DecoderStep(nn.Module):
@@ -95,7 +103,8 @@ class DecoderStep(nn.Module):
         m = self.model
         emb = m.target_segemb.embed
         L = len(m.decoder.layers)
-        past, cross = caches[:2*L], caches[2*L:]
+        past, cross = caches[:2*L], caches[2*L:4*L]
+        memory_bias = caches[4*L] if m.mask_memory else None
         p = position[:, None]                                       # (1, 1)
         vert_idx = (p - 1).clamp(min=0) % NUM_VERTICES_PER_SEGMENT
         seg_idx = (p - 1).clamp(min=0) // NUM_VERTICES_PER_SEGMENT
@@ -107,7 +116,7 @@ class DecoderStep(nn.Module):
         presents = []
         for i, layer in enumerate(m.decoder.layers):
             cache = {'k': past[2*i], 'v': past[2*i + 1], 'mk': cross[2*i], 'mv': cross[2*i + 1]}
-            x = layer(x, None, mask=None, cache=cache)
+            x = layer(x, None, mask=None, mem_mask=memory_bias, cache=cache)
             presents += [cache['k'], cache['v']]
         logits = m.proj(m.decoder.norm(x))[:, -1]
         return (logits, *presents)
@@ -140,7 +149,9 @@ def export(model, cfg, out_dir: Path, *, dtype: str = 'fp32', opset: int = 17) -
     enc = Encoder(model).eval()
     with torch.no_grad():
         cross = enc(gridmap, ctx)
-    cross_names = [f'cross_{kv}_{i}' for i in range(L) for kv in 'kv']
+    # With mask_memory, the encoder's last output memory_bias is the decoder's last input.
+    cross_names = [f'cross_{kv}_{i}' for i in range(L) for kv in 'kv'] + \
+                  (['memory_bias'] if model.mask_memory else [])
     torch.onnx.export(enc, (gridmap, ctx), str(out_dir / 'encoder.onnx'), dynamo=False,
                       input_names=['gridmap', 'context_tokens'], output_names=cross_names,
                       opset_version=opset, do_constant_folding=True)
@@ -226,6 +237,8 @@ def demo_config(model, cfg) -> dict:
                   'num_layers': L, 'max_num_tokens': model.max_num_tokens,
                   'max_num_segments': model.max_num_segments,
                   'max_num_context_segments': model.context_segemb.max_num_segments,
+                  # The encoder outputs memory_bias, which the decoder takes as input.
+                  'mask_memory': bool(model.mask_memory),
                   'vocab_size': model.vocab_size, 'tok_stop': TOK_STOP, 'tok_start': TOK_START,
                   'num_code_tokens': NUM_CODE_TOKENS,
                   'mask_windows': bool(getattr(cfg.model, 'mask_windows', False)),

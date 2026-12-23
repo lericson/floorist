@@ -141,6 +141,7 @@ class AutoRegressiveModel(nn.Module):
                  image_pos:      torch.Tensor | None = None,
                  batch_first:    bool = True,
                  sliced_tensors: bool = True,
+                 mask_memory:    bool = False,
                  modalities:     Container[Modality] = {'context_segments', 'context_gridmap', 'target_segments'}) -> None:
 
         super().__init__()
@@ -161,6 +162,7 @@ class AutoRegressiveModel(nn.Module):
         # positions for the decoder's rotary embeddings.
         self.rope2d            = image_pos is not None
         self.register_buffer('image_pos', image_pos, persistent=False)
+        self.mask_memory       = mask_memory
         self.batch_first       = batch_first
         self.sliced_tensors    = sliced_tensors
         self.modalities        = modalities
@@ -180,45 +182,52 @@ class AutoRegressiveModel(nn.Module):
         pos = torch.stack((v // w - (h - 1)/2, v % w - (w - 1)/2), dim=-1).float()
         return torch.where((NUM_CODE_TOKENS <= tokens)[..., None], pos, 0.0)
 
-    def encode_contexts(self, contexts) -> tuple[torch.Tensor, torch.Tensor | None]:
-        "Memory tokens and, with rope2d, their positions"
+    def encode_contexts(self, contexts) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """Memory tokens, with rope2d their positions, and with mask_memory the
+        key padding mask (True where a memory position is padding)"""
 
         if isinstance(contexts, tuple):
             return contexts
         if isinstance(contexts, torch.Tensor):
-            return contexts, None
+            return contexts, None, None
 
         if contexts.sequence is None:
             # The context sequence keeps its START and STOP tokens. In the
             # memory, START becomes a learned embedding, and STOP and the
-            # padding up to max_num_tokens become zero vectors. Cross-attention
-            # has no key padding mask, so every model attends to those zeros as
+            # padding up to max_num_tokens become zero vectors. Without
+            # mask_memory, cross-attention attends to those zeros as
             # max_num_tokens - 1 - 2*num_segments identical keys (the key and
-            # value biases); the trained weights depend on that.
+            # value biases); Floorist's trained weights depend on that.
             contexts.sequence = self.context_segemb.sequences(contexts.segments)
 
-        tokens, pos = [], []
+        tokens, pos, pad = [], [], []
 
         if 'context_gridmap' in self.modalities:
             tokens.append(self.image_encoder(torch.stack(contexts.image)))
             if self.rope2d:
                 pos.append(self.image_pos.expand(len(tokens[-1]), -1, -1))
+            pad.append(torch.zeros(tokens[-1].shape[:2], dtype=torch.bool, device=tokens[-1].device))
 
         if 'context_segments' in self.modalities:
             tokens.append(self.context_segemb.forward_batch(contexts.sequence))
-            if self.rope2d:
+            if self.rope2d or self.mask_memory:
                 seqs = nn.utils.rnn.pad_sequence(list(contexts.sequence), batch_first=True,
                                                  padding_value=TOK_STOP)
                 seqs = nn.functional.pad(seqs, (0, tokens[-1].shape[-2] - seqs.shape[-1]), value=TOK_STOP)
-                pos.append(self.token_pos(seqs))
+                if self.rope2d:
+                    pos.append(self.token_pos(seqs))
+                # START and the vertices are real; STOP and everything after it is padding.
+                pad.append(0 < torch.cumsum(seqs == TOK_STOP, dim=-1))
 
         # Concatenate along sequence dimension.
-        return torch.concat(tokens, dim=-2), (torch.concat(pos, dim=-2) if pos else None)
+        return (torch.concat(tokens, dim=-2),
+                torch.concat(pos, dim=-2) if pos else None,
+                torch.concat(pad, dim=-1) if self.mask_memory else None)
 
     def encode(self, contexts, seqs, *, start_at=None):
 
         with stats.timed('context_encoder'):
-            ctx_emb, ctx_pos = self.encode_contexts(contexts)
+            ctx_emb, ctx_pos, ctx_pad = self.encode_contexts(contexts)
 
         # A decoder with a cache can only continue from what it holds.
         if start_at is not None and hasattr(self.decoder, 'cached_len'):
@@ -269,7 +278,8 @@ class AutoRegressiveModel(nn.Module):
                 seqs_emb = seqs_emb.transpose(0, 1)
 
             encoding = self.decoder(seqs_emb, ctx_emb, start_at=start_at,
-                                    tgt_mask=mask, tgt_key_padding_mask=mask_pad, **kw)
+                                    tgt_mask=mask, tgt_key_padding_mask=mask_pad,
+                                    memory_key_padding_mask=ctx_pad, **kw)
 
             if not self.batch_first:
                 encoding = encoding.transpose(0, 1)
@@ -438,6 +448,7 @@ def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> nn.Mod
                                 proj=proj_from_config(cfg),
                                 image_pos=image_positions(cfg) if cfg.decoder.rope2d else None,
                                 sliced_tensors=cfg.sliced_tensors,
+                                mask_memory=cfg.mask_memory,
                                 modalities=set(cfg.modalities))
 
     model = model.to(device=device, dtype=dtype)

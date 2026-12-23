@@ -76,10 +76,11 @@ class DecoderLayer(nn.Module):
 
     def forward(self, x: Tensor, memory: Tensor, *, mask: Tensor | None = None,
                 pos: Tensor | None = None, mem_pos: Tensor | None = None,
-                cache: dict | None = None) -> Tensor:
+                mem_mask: Tensor | None = None, cache: dict | None = None) -> Tensor:
         """x (B, L, d) are the new tokens, mask (B, 1, L, S) is True where
-        attention is allowed. With a cache, keys and values of earlier tokens
-        and of the memory are kept in it between calls."""
+        attention is allowed, and mem_mask (B, 1, 1, M) where attention to the
+        memory is. With a cache, keys and values of earlier tokens and of the
+        memory are kept in it between calls."""
 
         g_sa, g_ca, g_ff = self.gates
 
@@ -103,7 +104,7 @@ class DecoderLayer(nn.Module):
             mv = self.cross_attn.heads(memory, self.cross_attn.v)
             if cache is not None:
                 cache['mk'], cache['mv'] = mk, mv
-        x = x + g_ca*self.dropout(self.cross_attn(q, mk, mv))
+        x = x + g_ca*self.dropout(self.cross_attn(q, mk, mv, mem_mask))
 
         x = x + g_ff*self.dropout(self.ff(self.norm_ff(x)))
         return x
@@ -158,7 +159,7 @@ class RZTXDecoderLayer(nn.Module):
 
     def forward(self, x: Tensor, memory: Tensor, *, mask: Tensor | None = None,
                 pos: Tensor | None = None, mem_pos: Tensor | None = None,
-                cache: dict | None = None) -> Tensor:
+                mem_mask: Tensor | None = None, cache: dict | None = None) -> Tensor:
         "As DecoderLayer.forward"
 
         x = self.norm1(x)
@@ -181,7 +182,7 @@ class RZTXDecoderLayer(nn.Module):
             mv = mha_heads(self.multihead_attn, memory, 2)
             if cache is not None:
                 cache['mk'], cache['mv'] = mk, mv
-        x = x + self.dropout(mha_out(self.multihead_attn, q, mk, mv))*self.resweight
+        x = x + self.dropout(mha_out(self.multihead_attn, q, mk, mv, mem_mask))*self.resweight
 
         x = self.norm3(x) if self.ff_norm3 else self.norm2(x)
         h = self.linear2(self.dropout(self.activation(self.linear1(x))))
@@ -209,7 +210,7 @@ class Decoder(nn.Module):
         return self.cache[0]['k'].shape[2] if self.cache and 'k' in self.cache[0] else 0
 
     def forward(self, x: Tensor, memory: Tensor, *, start_at=None,
-                tgt_mask=None, tgt_key_padding_mask=None,
+                tgt_mask=None, tgt_key_padding_mask=None, memory_key_padding_mask=None,
                 pos=None, mem_pos=None) -> Tensor:
 
         if start_at is None:
@@ -236,7 +237,9 @@ class Decoder(nn.Module):
             mask = (torch.arange(S, device=x.device)[None, :] <=
                     (start_at + torch.arange(L, device=x.device))[:, None])
 
+        mem_mask = None if memory_key_padding_mask is None else ~memory_key_padding_mask[:, None, None, :]
+
         for layer, cache in zip(self.layers, caches):
-            x = layer(x, memory, mask=mask, pos=pos, mem_pos=mem_pos, cache=cache)
+            x = layer(x, memory, mask=mask, pos=pos, mem_pos=mem_pos, mem_mask=mem_mask, cache=cache)
 
         return self.norm(x)
