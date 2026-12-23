@@ -101,6 +101,12 @@ train/test split by building.
 
 ## Before going public (repo review, 2026-12-23)
 
+- [ ] **At publish time**, not before: delete `lericson/floorist` on GitHub and
+      create it again (public), so the feed shows "lericson created a
+      repository"; push `main` and the tag `ral_2023`. Needs
+      `gh auth refresh -h github.com -s delete_repo` first. Then make the Hub
+      repos `lericson/floorist` and `lericson/kth-floorplans` public.
+
 - [ ] **Rewrite history** to drop `notebooks/` (6 notebooks up to 13 MB with
       outputs, `Makefile`, `job.sh`), added by the extraction commit and removed
       in `966201a`. `git filter-repo --path notebooks --invert-paths`, then
