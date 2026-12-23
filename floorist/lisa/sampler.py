@@ -208,14 +208,6 @@ def lidar_from_config(cfg: SamplerConfig) -> LIDAR:
 
 
 def main():
-    #ds = datasets.load('kth:' + str(Path.home() / 'ds' / 'KTH_CampusValhallavagen_Floorplan_Dataset_RAW' / '**' / '*.xml'))
-    #ds = datasets.load('kth:' + str(Path.home() / 'ds' / 'KTH_CampusValhallavagen_Floorplan_Dataset_RAW' / 'A0043022' / '*.xml'))
-    #ds.xmls = [random.choice(ds.xmls)]
-    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052755.xml']
-    #print(ds.xmls)
-    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052755.xml']
-    #ds.xmls = ['/home/lericson/ds/KTH_CampusValhallavagen_Floorplan_Dataset_RAW/A0043022/50052752.xml']
-
     cfg, args = parse_args(parser=_ap)
     cfg.save('config_sampler.toml', header='Resolved config of floorist.lisa')
 

@@ -55,10 +55,7 @@ floorist = ["configs/*.toml"]
 plugins = ["numpy.typing.mypy_plugin"]
 strict_equality = true
 mypy_path = "stubs"
-exclude = ["env/*", "floorist/train.py", "floorist/bev_sampler.py",
-           "floorist/modules.py", "floorist/quant.py",
-           "floorist/panotools/*",
-           "floorist/polylines/tf.py"]
+exclude = ["env/*", ".venv/*"]
 
 [tool.ruff]
 ignore = ["E731", "E741"]

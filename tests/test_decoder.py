@@ -2,6 +2,7 @@
 Floorist's original nn.MultiheadAttention formulation, and loading of old
 checkpoints."""
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -121,7 +122,9 @@ def test_sampling_any_batch_size():
     assert all(s.shape[1:] == (2, 2) and len(s) <= 4 for s in segments)
 
 
-PRETRAINED = Path('/Users/lericson/devel/floorist/pretrained/base_model/model.pt')
+# Set FLOORIST_PRETRAINED to the 2023 base_model/model.pt to run this; the test
+# plan is a dataset file made with make_dataset.sh from A0043004.
+PRETRAINED = Path(os.environ.get('FLOORIST_PRETRAINED', '/nonexistent'))
 TEST_PLAN = Path(__file__).parents[1] / 'ds/test1/A0043004_0510035341_A_40_1_103.arrow'
 
 
