@@ -136,8 +136,18 @@ train/test split by building.
       keep `RESEARCH.md` (as notes), turn the open TODO items into GitHub
       issues and delete `TODO.md`.
 - [x] ty instead of mypy (`[tool.ty]`, CI runs `uvx ty check`); `stubs/` and
-      `[tool.mypy]` removed. Known bug left in place: `polylines.outline.reachable`
-      never yields (`heapify` returns None); fixing it changes generated data.
+      `[tool.mypy]` removed.
+- [x] `polylines.outline.reachable` never yielded (`heap = heapify(...)` is
+      None) from 2023-05-27 (`e744207`) on, so outline tracing never followed
+      the walls across gaps. Fixed, behind `sampler.outline_follow_graph`
+      (default false = the paper's and the released test set's behaviour,
+      verified identical on all 165 plans). With it on, outlines change in 131
+      plans (29 % more segments, +0.9 % length) and the exterior/interior
+      window split in 21 plans (1-7 windows each): facade windows wrongly
+      called interior are cut out of the walls (see-through for the LIDAR,
+      missing from the targets), 181 m of 116 km of walls. 2 plans fail with
+      it (as with the pre-May recursive version, which fails on 3) and fall
+      back. Consider turning it on for new (Flooral) datasets.
 - [x] The Flask demo (`floorist/g2/web.py`, `floorist/g2/static`) is removed; `demo/` replaces it.
 - [ ] `g2/print_module_tree.py` is a development tool; keep or drop.
 

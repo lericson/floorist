@@ -28,7 +28,8 @@ def sample_paths(floorplan, cfg: SamplerConfig):
     log.info('extracting segments')
     extract = extract_segments(floorplan, transparency=False,
                                cluster_points_dist=cfg.cluster_points_dist,
-                               trim_min_cost=cfg.trim_min_cost)
+                               trim_min_cost=cfg.trim_min_cost,
+                               outline_follow_graph=cfg.outline_follow_graph)
     walls = np.concatenate([extract.walls, *extract.outlines])
     walls_norm = norm_segments(walls, scale_ij=cfg.dist_grid_shape)
     log.info('constructing distance grid')

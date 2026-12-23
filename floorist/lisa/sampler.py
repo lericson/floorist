@@ -41,7 +41,8 @@ class Environment:
         from ..sample import extract_segments
         extract = extract_segments(self.floorplan, transparency=True,
                                    cluster_points_dist=self.sampler.cluster_points_dist,
-                                   trim_min_cost=self.sampler.trim_min_cost)
+                                   trim_min_cost=self.sampler.trim_min_cost,
+                                   outline_follow_graph=self.sampler.outline_follow_graph)
         self.extract          = extract
         self.occlusions       = extend_segments(extract.walls, 1e-3)
         self.outlines         = extract.outlines

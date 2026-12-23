@@ -189,6 +189,14 @@ class SamplerConfig:
     # 0 keeps all. Big plans have thousands.
     max_num_paths: int = 0
 
+    # Trace floor plan outlines along the walls instead of jumping across
+    # gaps (floorist.polylines.outline). The outlines decide which windows are
+    # exterior; interior windows are cut out of the walls (see-through, and
+    # missing from the targets). False is how the paper's data and the
+    # released test set were made, with a bug that disabled this; with True,
+    # 21 of 165 plans classify 1-7 windows differently.
+    outline_follow_graph: bool = False
+
     def __post_init__(self):
         if not math.isclose(self.path_len_max, self.interpolate_dist*self.interpolate_max_points):
             raise ConfigError('path_len_max must equal interpolate_dist*interpolate_max_points')
