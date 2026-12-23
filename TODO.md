@@ -135,8 +135,9 @@ train/test split by building.
 - [ ] Decide what of `RESEARCH.md` and `TODO.md` goes public. Suggestion:
       keep `RESEARCH.md` (as notes), turn the open TODO items into GitHub
       issues and delete `TODO.md`.
-- [ ] `stubs/` is only for mypy, which CI does not run. Add a mypy step or
-      drop the stubs and the `[tool.mypy]` section.
+- [x] ty instead of mypy (`[tool.ty]`, CI runs `uvx ty check`); `stubs/` and
+      `[tool.mypy]` removed. Known bug left in place: `polylines.outline.reachable`
+      never yields (`heapify` returns None); fixing it changes generated data.
 - [x] The Flask demo (`floorist/g2/web.py`, `floorist/g2/static`) is removed; `demo/` replaces it.
 - [ ] `g2/print_module_tree.py` is a development tool; keep or drop.
 
