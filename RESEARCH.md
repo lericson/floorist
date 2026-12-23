@@ -144,6 +144,15 @@ bits/token, 81.1 %. Increase in loss (bits/token):
   decoder step. Not pursued for now.
 - Relative offset tokens for the second endpoint were rejected: downstream
   tokens should see both endpoints as absolute vertices.
+- Seen in the streaming demo (2026-12-23): distance order plus the 6-cell
+  dicing makes the model emit short "linelets" ring by ring in a spiral
+  outward from the robot, not walls one at a time. Every long wall is many
+  dice-sized pieces placed at different times. Worth trying: an order that
+  follows each wall (polyline traversal, walls sorted by their nearest point),
+  and coarser or no dicing, which would also shorten the sequences. Dicing
+  bounds each second endpoint to the first's tile, which is why the second
+  endpoint is cheap (0.54 bits vs 1.78 for the first); without it, the second
+  endpoint gets harder.
 
 ## Results: vertex embedding A/B (2026-12-20/21, overnight on the M1)
 
