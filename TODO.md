@@ -180,7 +180,7 @@ What the mixin requires of the code:
 
 ## Issues found along the way
 
-- [ ] `floorist/cnn/model.py` imports `torchvision`, which is not a
+- [x] (`cnn` extra) `floorist/cnn/model.py` imports `torchvision`, which is not a
       dependency. Add it to an extra (e.g. `cnn`) or import it lazily.
 - [ ] Dataset Arrow metadata stores the absolute local path of the source XML
       (`source`, e.g. `/Users/.../A0043004/....xml`). Store it relative to

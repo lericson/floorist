@@ -99,7 +99,7 @@ The paper's experiments, as config sections:
 | No context segments | `--model=floorist_nosegs` |
 | No image encoder | `--model=floorist_nogrid` |
 | Floorist 30×30 m | `--model=floorist_30m --dataset=kth_30m --training=batch_size_1`, on data made with `--dataset=kth_30m` |
-| U-Net baseline | `--model=cnn --training=cnn` |
+| U-Net baseline | `--model=cnn --training=cnn` (needs `pip install -e '.[cnn]'`) |
 
 The paper trained with batch 6 at a learning rate of 1e-4 until the test loss
 stopped improving, about 800,000 steps on a GPU. On a 16 GB Mac, use
