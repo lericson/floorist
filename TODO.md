@@ -149,21 +149,19 @@ Correctness / robustness:
 - [ ] **ViT patching drops a pixel row and column.** 121×121 with `patch_size=6`
       gives 20×20 patches covering 120×120. The last row and column of the grid
       are never seen. Use Q=121 with a 1-pixel pad, or choose patch 11.
-- [ ] `nn.Parameter(..., requires_grad=False)` is used for constants (masks,
-      index grids, `vertex_grid_size`). Use `register_buffer`. As parameters they
-      end up in the optimizer param list and in checkpoints.
-- [ ] `RZTXDecoderLayer._target_cache` is a plain tensor attribute sized
-      `(batch_size, max_seq_len, d_model)` from the *training* batch size. That
-      allocates memory on every layer, does not follow `.to(device)`, and caps
-      inference batch size. Replace it with a per-call KV cache passed in and
-      out, or use `torch.nn.functional.scaled_dot_product_attention`.
-- [ ] The cache stores the *normed input* and recomputes K/V projections over the
-      whole prefix each step. That is a hidden-state cache, not a KV cache, so
-      generation is still O(n²) per step.
+- [x] Constants (masks, index grids, `vertex_grid_size`, token counts) were
+      `nn.Parameter(..., requires_grad=False)`, so they sat in the optimizer and
+      in checkpoints. Now non-persistent buffers or ints; `load_state_dict`
+      drops them from old checkpoints.
+- [x] `RZTXDecoderLayer` had a training-batch-sized hidden-state cache that
+      recomputed keys and values over the whole prefix each step and capped the
+      inference batch size. It is now in `decoder.py` with the pre-norm layer's
+      per-layer key/value cache (SDPA), same parameter names, so checkpoints
+      load unchanged. `trafo.py` is gone.
 - [x] `logits()` reimplemented `log_softmax`; now uses `torch.log_softmax`.
-- [ ] `PixelDownsamplerEncoder` calls `images.squeeze()`, which breaks at batch size 1.
-- [ ] `ImageEmbedding` and `MLPMixerEncoder(coord_embed=...)` contain `0/0` and
-      dead paths. Remove unused encoders, or test them.
+- [x] `PixelDownsamplerEncoder` (`squeeze()` bug), `ImageEmbedding` and
+      `MLPMixerEncoder` (`0/0`, dead paths): removed with their configs, since no
+      config used them.
 
 Modelling:
 
