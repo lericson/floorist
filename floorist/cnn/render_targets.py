@@ -90,8 +90,6 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
 
     from matplotlib import pyplot as plt
 
-    #plt.switch_backend('module://imgcat.mpl_backend')
-
     print('  a) Show differences between target and context gridmap')
     print('  b) Show target gridmap and segments overlaid')
     if input('Choose [ab] ') != 'b':
@@ -135,11 +133,8 @@ def main():
         [path] = paths  # --test-item-num only works with one path
         jobs = [(test_item_num, path, args.test_item_num)]
 
-    #from ..utils import execute_many
-    #list(execute_many(jobs))
     for f, *a in jobs:
         f(*a, overwrite=args.overwrite)
-        #arguments_in_traceback(f)(*a)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from itertools import permutations
 from typing import Callable, Container, TypeAlias, Mapping, Any
 
 import numpy as np
@@ -10,9 +9,9 @@ from torch import nn
 from torch.nn.parameter import Parameter
 
 from ..config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
-from ..types import Batch, Loss, Matching, Modality
+from ..types import Batch, Loss, Modality
 from . import decoder
-from .embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_STOP,
+from .embed import (NUM_CODE_TOKENS, TOK_STOP,
                     FourierVertexTable, SegmentsEmbedding,
                     StructuredVertexTable)
 
@@ -21,66 +20,6 @@ def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
     f = dict(device=device, dtype=dtype)
     ranges = [torch.arange(v, **f) if isinstance(v, int) else torch.tensor(v, **f) for v in ranges]
     return torch.meshgrid(*ranges, indexing=indexing, **kw)
-
-
-def make_costmap(target_verts, vert_costs, *, permute_vertices=True):
-    """Construct a costmap from target vertices and their costs.
-
-    Assume that segments have two vertices a-b. Row *i* of *target_verts* is a
-    pair of integers *a*, *b* representing two vertices that form a line
-    segment from a to b in a V by V grid. Two costmaps are produced for the two
-    possible orderings a-b and b-a.
-
-    The first costmap at position i, j is the cost of those two endpoints in
-    the order 0, 1:
-
-      costmap_01[i, j] = vert_costs[i, 0, a] + vert_cost[i, 1, b]
-
-    where a, b is the target vertices j. The second costmap is with the reverse
-    order 1, 0:
-
-      costmap_10[i, j] = vert_costs[i, 1, a] + vert_cost[i, 0, b]
-
-    The result is the element-wise minimum of the two costmaps. For higher
-    numbers of vertices, one costmap is created per vertex permutation.
-
-    Takes:
-      target_verts: (N, 2) integer indices in [0, V*V).
-      vert_costs: (N, 2, V*V) costs in (0, inf).
-
-    Returns:
-      costmap: (N, N) cots in (0, inf).
-    """
-
-    # N, K
-    num_segs, num_verts_seg = target_verts.shape
-
-    # v is a tensor of target vertices in the shape (N, N, K).
-    _, target_idx = meshgrid_ranges(num_segs, num_segs)
-    v = target_verts[target_idx]
-
-    perm = range(num_verts_seg)
-    perms = permutations(perm) if permute_vertices else [perm]
-
-    costmaps = []
-    for perm in perms:
-        # Indexing tricks abound.
-        source_idx, _, vert_order = meshgrid_ranges(num_segs, num_segs, perm)
-        costmap = vert_costs[source_idx, vert_order, v].sum(dim=-1)
-        costmaps.append(costmap)
-
-        if not 'verify costmap computation':
-            v0, v1 = perm
-            for j in range(num_segs):
-                a, b = target_verts[j]
-                for i in range(num_segs):
-                    cost_ij = vert_costs[i, v0, a] + vert_costs[i, v1, b]
-                    assert torch.isclose(costmap[i, j], cost_ij)
-
-    if not permute_vertices:
-        return costmaps[0]
-    else:
-        return torch.amin(torch.stack(costmaps, dim=0), dim=0)
 
 
 class BitChromatization(nn.Module):
@@ -92,7 +31,6 @@ class BitChromatization(nn.Module):
                              persistent=False)
 
     def forward(self, images):
-        #assert not images.dtype.is_floating_point
 
         if self.keep_bits != 0xFF:
             images = images & self.keep_bits
@@ -103,7 +41,6 @@ class BitChromatization(nn.Module):
         bits_ch   = bits[None, :, None, None]
 
         mask = (images_ch & (2**bits_ch)) != 0
-        #mask = ((images_ch >> bits_ch) & 1) == 1
         mask = mask.to(self.proto_pixel, memory_format=torch.channels_last)
 
         return mask
@@ -135,7 +72,7 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
     assert cfg.image_shape is not None
     enc = cfg.image_encoder
 
-    #nbits = int(max(OccupancyGrid.values)).bit_length()
+    # Bits of the OccupancyGrid codes: FREE, OCCUPIED, WINDOW_BIT, UNKNOWN_XP.
     nbits = 4
     # Masking windows is part of the model, so that every caller of a model
     # trained without windows also feeds it inputs without windows.
@@ -188,7 +125,6 @@ class AutoRegressiveModel(nn.Module):
     proj:           TensorTransform
     batch_first:    bool
     sliced_tensors: bool
-    matching:       Matching
     modalities:     Container[Modality]
 
     def __init__(self, *,
@@ -200,7 +136,6 @@ class AutoRegressiveModel(nn.Module):
                  image_pos:      torch.Tensor | None = None,
                  batch_first:    bool = True,
                  sliced_tensors: bool = True,
-                 matching:       Matching = 'direct',
                  modalities:     Container[Modality] = {'context_segments', 'context_gridmap', 'target_segments'}) -> None:
 
         super().__init__()
@@ -233,24 +168,6 @@ class AutoRegressiveModel(nn.Module):
                                 self.max_num_tokens)
         self.register_buffer('mask', I < J, persistent=False)
 
-        self.matching = matching
-        match matching:
-            case 'optimal':
-                self._solve_assignment = self._solve_assignment_lsap
-                self._item_loss        = self._item_loss_costmap
-            case 'diagonal':
-                self._solve_assignment = self._solve_assignment_diag
-                self._item_loss        = self._item_loss_costmap
-            case 'direct':
-                self._solve_assignment = lambda x: x
-                self._item_loss        = self._item_loss_direct
-            case _:
-                raise ValueError(matching)
-
-        #self.image_encoder = torch.jit.script(self.image_encoder)
-        #self.decoder = torch.jit.script(self.decoder)
-        #self.proj = torch.jit.script(self.proj)
-
     def token_pos(self, tokens: torch.Tensor) -> torch.Tensor:
         "2D positions (..., 2) of tokens (...) in grid cells around the robot; code tokens are at the robot"
         h, w = map(int, self.target_segemb.vertex_grid_size)
@@ -267,7 +184,12 @@ class AutoRegressiveModel(nn.Module):
             return contexts, None
 
         if contexts.sequence is None:
-            # FIXME Cut EOS and SOS from context sequence?
+            # The context sequence keeps its START and STOP tokens. In the
+            # memory, START becomes a learned embedding, and STOP and the
+            # padding up to max_num_tokens become zero vectors. Cross-attention
+            # has no key padding mask, so every model attends to those zeros as
+            # max_num_tokens - 1 - 2*num_segments identical keys (the key and
+            # value biases); the trained weights depend on that.
             contexts.sequence = self.context_segemb.sequences(contexts.segments)
 
         tokens, pos = [], []
@@ -358,18 +280,6 @@ class AutoRegressiveModel(nn.Module):
         logits = self(contexts, seqs, start_at=start_at)
         return torch.log_softmax(logits, dim=-1)
 
-    def logits_checked(self, contexts, seqs, *, start_at=None):
-        logits = self(contexts, seqs, start_at=start_at)
-        if not torch.all(torch.isfinite(logits)):
-            raise ValueError('10 logits not finite')
-        logits = logits - logits.amax(dim=-1, keepdim=True)
-        if not torch.all(torch.isfinite(logits)):
-            raise ValueError('11 logits not finite')
-        logits = logits - torch.log(torch.sum(torch.exp(logits), dim=-1, keepdim=True))
-        if not torch.all(torch.isfinite(logits)):
-            raise ValueError('12 logits not finite')
-        return logits
-
     def loss(self, batch: Batch) -> Loss:
         return self._loss_seqs(batch)
 
@@ -398,64 +308,6 @@ class AutoRegressiveModel(nn.Module):
             accuracy = torch.mean((mles == tok_inds).float())
 
         return Loss(nll=nll, accuracy=accuracy)
-
-    def _item_loss_costmap(self, nlls, input_, target):
-
-        assert len(target) <= nlls.shape[0]
-
-        #stop_idx = len(target) - 1
-        stop_idx = torch.argwhere(target == TOK_STOP)[0]
-
-        num_verts_seg = NUM_VERTICES_PER_SEGMENT
-        num_vert_toks = self.num_vertex_tokens
-        num_verts  = stop_idx
-        num_segs   = num_verts // num_verts_seg
-        nlls_verts = nlls[:num_verts, NUM_CODE_TOKENS:]
-        nlls_verts = nlls_verts.reshape(num_segs, num_verts_seg, num_vert_toks)
-
-        # Turn token sequence into (N, K) flat vertex coordinates
-        assert torch.all(target[num_verts:] == TOK_STOP)
-        target_verts = target[:num_verts].reshape(num_segs, num_verts_seg) - NUM_CODE_TOKENS
-
-        assert torch.all(0 <= target_verts)
-        assert torch.all(target_verts < num_vert_toks)
-
-        #idx_seg, idx_vert = meshgrid_ranges(*target_verts.shape, device=target_verts.device)
-        #idx_seg = idx_seg + 1
-        #idx_seg = idx_seg % num_segs
-        #target_verts = target_verts[idx_seg, idx_vert]
-
-        costmap = make_costmap(target_verts, nlls_verts, permute_vertices=False)
-
-        # Enforce the autoregressive formulation. This means target vertex at
-        # position i is only allowed permute with target positions j s.t. i <=
-        # j, otherwise the permutation breaks causality in the conditioning
-        # (i.e. letting the model target vertex 3 at output position 5, when
-        # the model is allowed to look at the ground truth for position 3 at
-        # that point.)
-        I, J = meshgrid_ranges(*costmap.shape, device=costmap.device)
-        costmap[J < I] = np.inf
-
-        costmap_np = costmap.float().numpy(force=True)
-
-        rowperm, colperm = self._solve_assignment(costmap_np)
-
-        loss_b  = nlls[stop_idx, target[stop_idx]].clone()
-        loss_b += costmap[rowperm, colperm].sum()
-
-        return loss_b
-
-    def _solve_assignment_diag(self, costmap):
-        idx = torch.arange(costmap.shape[1], device=costmap.device)
-        return (idx, idx)
-
-    def _solve_assignment_lsap(self, costmap):
-        from scipy.optimize import linear_sum_assignment  # type: ignore
-        return linear_sum_assignment(costmap)
-
-    def _item_loss_direct(self, nlls, input_, target):
-        seq_idx = torch.arange(len(target), device=nlls.device)
-        return nlls[seq_idx, target].sum()
 
     # Constants that old checkpoints hold as parameters; now non-persistent buffers.
     _obsolete_keys = ('mask', 'ind_i', 'ind_j', 'num_vertex_tokens')

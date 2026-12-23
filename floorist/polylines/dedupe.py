@@ -54,8 +54,6 @@ def _expand_overlapping_broadcasting(segs, where, y_tol=y_tol):
         x_i, y_i = segs[i, 1] - t_i
 
         norm = np.sqrt(x_i**2 + y_i**2)
-        #if norm < 1e-9:
-        #    continue
         assert norm_tol < norm
 
         # Rotate all segments so current segment ends at b' = (x', 0) where x' = |x, y|.
@@ -64,7 +62,6 @@ def _expand_overlapping_broadcasting(segs, where, y_tol=y_tol):
 
         for j in range(segs_.shape[0]):
             segs_[j] = (segs[j] - t_i) @ R_i
-            #np.dot(segs_t[j], R_i, out=segs_[j])
             if X2_[j] < X1_[j]:
                 A_j_tmp = A_[j].copy()
                 A_[j] = B_[j]
@@ -73,11 +70,6 @@ def _expand_overlapping_broadcasting(segs, where, y_tol=y_tol):
         assert np.allclose(A_[i], 0.0)
         assert np.isclose(X2_[i], norm)
         assert np.isclose(Y2_[i], 0.0)
-
-        # Flip segments (a,b) to (b,a) s.t. x1 <= x2.
-        #flip = X2_ < X1_
-        #A_[flip], B_[flip] = B_[flip].copy(), A_[flip].copy()
-        #assert np.all(X1_ <= X2_)
 
         # Segment is collinear if it's on the X axis
         collinear = (np.abs(Y1_) < y_tol) & (np.abs(Y2_) < y_tol)
@@ -130,8 +122,6 @@ def _expand_overlapping_segbyseg(segs, where, y_tol=y_tol):
         assert norm_tol2 < norm2
 
         # Rotate and scale so segment i starts at (0, 0) and ends at (1, 0).
-        #M = np.array([[ vx, vy],
-        #              [-vy, vx]]) / norm2
         Mxx = vx/norm2
         Mxy = vy/norm2
         Myx = -Mxy
@@ -142,17 +132,6 @@ def _expand_overlapping_segbyseg(segs, where, y_tol=y_tol):
         bx_i_, by_i_ = 1.0, 0.0
 
         update = np.zeros(N, dtype=np.bool_)
-
-        #print()
-        #print(f'a[{i}] = ({ax_i:.2f}, {ay_i:.2f})')
-        #print(f'b[{i}] = ({bx_i:.2f}, {by_i:.2f})')
-        #print(f'v[{i}] = ({vx:.2f}, {vy:.2f})')
-
-        if not 'sanity check':
-            assert np.isclose((ax_i - ax_i)*Mxx + (ay_i - ay_i)*Mxy, ax_i_)
-            assert np.isclose((ax_i - ax_i)*Myx + (ay_i - ay_i)*Myy, ay_i_)
-            assert np.isclose((bx_i - ax_i)*Mxx + (by_i - ay_i)*Mxy, bx_i_)
-            assert np.isclose((bx_i - ax_i)*Myx + (by_i - ay_i)*Myy, by_i_)
 
         for j in range(N):
 
@@ -175,12 +154,6 @@ def _expand_overlapping_segbyseg(segs, where, y_tol=y_tol):
             if bx_j_ < ax_j_ or (bx_j_ == ax_j_ and by_j_ < ay_j_):
                 ax_j_, bx_j_ = bx_j_, ax_j_
                 ay_j_, by_j_ = by_j_, ay_j_
-
-            #if j == i:
-            #    assert np.isclose(ax_j_, 0.0)
-            #    assert np.isclose(ay_j_, 0.0)
-            #    assert np.isclose(bx_j_, 1.0)
-            #    assert np.isclose(by_j_, 0.0)
 
             # Check segments along X axis
             if y_tol < np.abs(ay_j_) or y_tol < np.abs(by_j_):
@@ -216,17 +189,11 @@ def _expand_overlapping_segbyseg(segs, where, y_tol=y_tol):
         M_inv_yx =  vy
         M_inv_yy =  vx
 
-        #a_ = R@(a - t)
-        #a = R.T@a_ + t
-
         # Transform expanded segment back to original reference frame.
         ax_n  = M_inv_xx*ax_i_ + M_inv_xy*ay_i_ + ax_i
         ay_n  = M_inv_yx*ax_i_ + M_inv_yy*ay_i_ + ay_i
         bx_n  = M_inv_xx*bx_i_ + M_inv_xy*by_i_ + ax_i
         by_n  = M_inv_yx*bx_i_ + M_inv_yy*by_i_ + ay_i
-
-        # Don't count update if line is unchanged.
-        #changed = ax_i_ < 0.0 or 1.0 < bx_i_
 
         changed = (eps < abs(ax_i - ax_n) or
                    eps < abs(ay_i - ay_n) or
@@ -308,7 +275,6 @@ if __name__ == "__main__":
             print(f'\r\x1b[2K{stmt}', end='', flush=True)
             t = Timer(stmt, globals=globs)
             number, dt = t.autorange()
-            #number = 2000
             times_list = t.repeat(repeat, number)
             times_arr = np.array(times_list) / number
             timeses.append(times_arr)

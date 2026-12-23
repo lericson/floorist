@@ -194,7 +194,6 @@ def _draw_segs(rr, segs, conservative):
         if (max(r0, r1) < -1 or h + 1 < min(r0, r1) or
             max(c0, c1) < -1 or w + 1 < min(c0, c1)):
             continue
-        #print(f'_draw_line({image.shape, image.dtype = }, {(r0, c0, r1, c1, color) = })')
         _draw_line(rr, r0, c0, r1, c1)
 
 
@@ -206,14 +205,12 @@ def rasterize_segs(segs: np.ndarray,
                    color: float = 0.0,
                    conservative: bool = False) -> np.ndarray:
     "Rasterize *segs* (N, 2, 2) with coordinates in [-0.5, 0.5]."
-    #print(f'rasterize_segs({segs, image_or_shape, dtype, color = })')
     if isinstance(image_or_shape, tuple):
         dtype = np.array(color).dtype if dtype is None else dtype
         image = np.ones(image_or_shape, dtype=dtype)
     else:
         image = np.asarray(image_or_shape, dtype=dtype)
     image = np.atleast_3d(image)
-    #print(f'_draw_segs({image.shape, image.dtype = }, {(segs, color) = })')
     h, w, c = image.shape
     rr = np.zeros((h, w), dtype=np.uint8)
     _draw_segs(rr, segs, conservative)

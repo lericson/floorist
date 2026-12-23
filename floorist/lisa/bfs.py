@@ -61,10 +61,8 @@ def _bfs_impl(v0, i0, j0, grid, costmap, neighbors):
     keys[0], I[0], J[0] = v0, i0, j0
     length = 1
 
-    #print('begin bfs')
     for it in range(h*w*(h + w)):
 
-        #assert len(queue) < costmap.size
         if length == 0:
             break
 
@@ -96,9 +94,7 @@ def _bfs_impl(v0, i0, j0, grid, costmap, neighbors):
                 _heap_siftdown(keys, I, J, 0, length - 1)
 
     else:
-        #print('broken bfs', it)
         raise ValueError('bfs did not reach end')
-    #print('end bfs', it)
 
 
 @lru_cache
@@ -315,6 +311,5 @@ def path_cost(path, *, costmap, metric):
 def costmap(dist_grid):
     # TODO Magic Constants
     costmap = 1e0*np.exp(4e0*(-dist_grid.clip(max=1.5)+dist_grid.min()))
-    #costmap = 50*(dist_grid.max() - dist_grid)
     costmap[dist_grid <= 1] = np.inf
     return costmap

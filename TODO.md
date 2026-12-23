@@ -105,16 +105,19 @@ train/test split by building.
       outputs, `Makefile`, `job.sh`), added by the extraction commit and removed
       in `966201a`. `git filter-repo --path notebooks --invert-paths`, then
       force-push `main`. Do it when no one else is committing to the branch.
-- [ ] Dead code and debug branches: the `matching` option and `make_costmap`
-      in `g2/model.py`; `if not '...':` blocks in `g2/eval_ig.py`, `g2/model.py`,
-      `g2/sample.py` (2), `lisa/occupancy_grid.py`, `polylines/dedupe.py`;
-      `if 0:` in `floorist/sample.py`; commented-out code (8+ lines each) in
-      `g2/sample.py`, `polylines/outline.py`, `polylines/dedupe.py`,
-      `g2/embed.py`, `lisa/occupancy_grid.py`, `g2/model.py`,
-      `lisa/located_grid.py`, `g2/vit.py`, `g2/main.py`.
-- [ ] `g2/model.py`: "FIXME Cut EOS and SOS from context sequence?" Check
-      whether context segment sequences carry START/STOP tokens into the
-      memory, and decide.
+- [x] Dead code and debug branches removed: the `matching` option,
+      `make_costmap`, `_item_loss*`, `logits_checked`; the `if not '...':` and
+      `if 0:` blocks; `icp_pixel_coords` (unused, and broken: undefined names);
+      `_save_vert_heatmap`; ~150 lines of commented-out code in 24 files.
+      Pretrained logits are bit-identical.
+- [x] `g2/model.py` FIXME on START/STOP in the context: the context sequence
+      keeps both. In the memory, START is a learned embedding and STOP and
+      the padding up to `max_num_tokens` (1002 positions) are zero vectors.
+      Cross-attention has no key padding mask, so the model attends to
+      `1001 - 2*num_segments` identical zero keys (key and value biases) next
+      to the 400 image tokens. Kept as is (the trained weights depend on it);
+      now a comment. A memory key padding mask would be a modelling change for
+      a new model.
 - [ ] Decide what of `RESEARCH.md` and `TODO.md` goes public. Suggestion:
       keep `RESEARCH.md` (as notes), turn the open TODO items into GitHub
       issues and delete `TODO.md`.
@@ -177,6 +180,8 @@ What the mixin requires of the code:
 
 ## Issues found along the way
 
+- [ ] `floorist/cnn/model.py` imports `torchvision`, which is not a
+      dependency. Add it to an extra (e.g. `cnn`) or import it lazily.
 - [ ] Dataset Arrow metadata stores the absolute local path of the source XML
       (`source`, e.g. `/Users/.../A0043004/....xml`). Store it relative to
       the floor plan directory, or only `building/plan.xml`.

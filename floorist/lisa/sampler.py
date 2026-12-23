@@ -102,7 +102,6 @@ def samples_iter(env, path, dataset: DatasetConfig):
 
     segs = env.segments
 
-    #seen = np.zeros(len(segs), dtype=np.bool_)
     scans = [None] * len(path)
     all_wall_hits   = np.zeros((0, 2))
     all_window_hits = np.zeros((0, 2))
@@ -134,7 +133,6 @@ def samples_iter(env, path, dataset: DatasetConfig):
             all_wall_hits   = np.concatenate((  all_wall_hits,   wall_hits))
             all_window_hits = np.concatenate((all_window_hits, window_hits))
 
-            #nearby_scans = [s for s in scans if dist(s, (x, y)) < max_scan_dist]
             nearby_scan_inds = path_tree.query_ball_point(scan.position, r=max_scan_dist)
             # Make sure t is last
             t_ind = nearby_scan_inds.index(t)

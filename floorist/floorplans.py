@@ -101,9 +101,6 @@ class Space():
         portal_path = lines_to_path(self.find_lines(kinds={'portal'}))
         ax.add_patch(PathPatch(portal_path, color=color, lw=3, alpha=0.9))
 
-        #lc = mc.LineCollection([(line.start, line.end) for line in self.lines], colors=color)
-        #ax.add_collection(lc)
-
     def get_extents(self) -> BoundingBox:
         verts = [v for line in self.lines for v in (line.start, line.end)]
         p0 = np.min(verts, axis=0)
@@ -116,7 +113,6 @@ class Space():
             if len(poly) < 3:
                 continue
             r = np.hstack((poly[:-1], poly[1:]))
-            #r = np.hstack((np.roll(poly, 1, axis=0), poly))
             x1, y1, x2, y2 = r.T
             if not np.allclose((x1[0], y1[0]), (x2[-1], y2[-1])):
                 continue
@@ -288,10 +284,7 @@ class FloorPlan():
         return [line for space in self.spaces for line in space.lines]
 
     def plot(self, *, ax):
-        #from matplotlib import pyplot as plt
         for i, space in enumerate(self.spaces):
-            #if not np.allclose(space.lines[-1].end, space.lines[0].start):
-            #    log.warning('space contour is not closed, ignored')
             space.plot(ax=ax, color=f'C{i}')
 
     def to_path(self, **kwds) -> Optional[MPath]:

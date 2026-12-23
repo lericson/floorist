@@ -39,8 +39,6 @@ def _wave_prop(grid, di=1.0, dj=1.0, truncate_dist=np.inf, copy=False):
     n_update = 0
     for row in range(rows):
         for col in range(cols):
-            #if grid[row, col] != 0:
-            #    continue
             dmin = np.inf
             for dr, dc, dist in adj:
                 row_ = row + dr
@@ -70,7 +68,6 @@ def distance_grid(wall_segs, *, truncate_dist=np.inf):
     di, dj = np.linalg.norm(grid.dxy, axis=0)
     for i in range(np.sum(grid.shape)):
         n_update, grid = _wave_prop(grid, di=di, dj=dj, truncate_dist=truncate_dist)
-        #print(n_update, end=' ')
         if n_update == 0:
             grid = grid.view(type(wall_segs))
             grid.__array_finalize__(wall_segs)

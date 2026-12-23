@@ -9,7 +9,6 @@ from typing import (Iterable, Iterator, Literal, Mapping, TypeAlias, TypedDict,
 import logcolor  # type: ignore[import-untyped]
 import numpy as np
 import numpy_madvise
-import torch
 from scipy import ndimage  # type: ignore[import-untyped]
 from scipy.cluster.vq import kmeans2  # type: ignore[import-untyped]
 from sklearn.cluster import DBSCAN  # type: ignore[import-untyped]
@@ -205,8 +204,6 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
         np.ones_like(labels), labels, label_inds, np.sum, int, 0)
     keep = min_pixels <= label_num_pixels
 
-    #print(label_num_pixels)
-    #print('remove:', label_inds[~keep])
     log.debug('  removing %d small frontiers', len(label_inds[~keep]))
 
     label_inds = label_inds[keep]
@@ -290,29 +287,7 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
 
     # ## Segment Recovery
 
-    if not 'on-demand ms recovery':
-
-        from floorist.g2 import annotate_ms
-
-        device     = None
-        scale      = torch.as_tensor(ogm.scale_xy/2.0, device=device)
-        ogm_cells  = torch.as_tensor(ogm[None].copy(), device=device)
-
-        [recovered] = annotate_ms.recover_all(ogm_cells, scale)
-
-        segments   = item['nearest_segments']
-        ogm_origin = np.r_[0.0, 0.0]
-        ogm        = OccupancyGrid(item['gridmap_cells'],
-                                   origin_xy=ogm_origin,
-                                   scale_xy=ogm_scale)
-
-        recovered, target = annotate_ms.diff(ogm, segments, recovered,
-                                             annotate_ms.Grids.from_dataset(dataset))
-
-    elif 'annotated ms':
-
-        recovered = item['input_segments']
-        target = item['predict_segments']
+    target = item['predict_segments']
 
     assert len(centers)
 

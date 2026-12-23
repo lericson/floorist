@@ -41,7 +41,6 @@ def _projection_distance(triplet: np.ndarray) -> float | np.floating:
         t = 0.0
     elif 1.0 < t:
         t = 1.0
-    #delta = np.expand_dims(t, -1) * np.expand_dims(v, 0)
     delta = a + t*v - b
     #       ^^^^^^^ B'
     return np.linalg.norm(delta)
@@ -74,7 +73,6 @@ def trim_indices(line: PolyLineArray, min_cost=1e-4) -> np.ndarray:
 
         # Recompute the 3 costs that contained the now erased vertex.
         for i in range(max(1, selected - 1), min(selected + 2, m - 2)):
-            #cost[i] = _triplet_area(line[inds[i-1:i+2]])
             cost[i] = _projection_distance(line[inds[i-1:i+2]])
 
     return inds[:m]
@@ -88,9 +86,7 @@ def trim(line: PolyLineArray, min_cost=1e-4) -> PolyLineArray:
 def break_turns(line: PolyLineArray, min_cost=1e-4):
     "Break a polyline into multiple polylines whereever it turns"
     start = 0
-    #cos_angle = np.cos(angle)
     for i in range(2, len(line)):
-        #if _cos_sim(line[i-2:i+1]) < cos_angle:
         if min_cost < _projection_distance(line[i-2:i+1]):
             end = i
             yield line[start:end]

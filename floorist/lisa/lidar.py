@@ -165,8 +165,6 @@ if __name__ == "__main__":
         return np.random.uniform(-1, 1, size=(n, 2, 2))
 
     for n in (100, 200, 400, 800, 1600, 3200):
-    #for n in (80, 305, 310, 330):
-    #for n in (3, 4, 5, 6, 7, 8, 9, 10, 11):
         print('n', n)
         from timeit import Timer
         repeat = 20
@@ -179,7 +177,6 @@ if __name__ == "__main__":
             np.random.seed(42)
             t = Timer(stmt, globals=globs)
             number, dt = t.autorange()
-            #number = 2000
             times = [1e3*t / number for t in t.repeat(repeat, number)]
             print(f'{stmt:40s} time: {np.quantile(times, (0.05, 0.5, 0.95))} ms, {number} reps, {len(times)} samples')
 

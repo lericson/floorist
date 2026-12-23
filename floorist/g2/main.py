@@ -99,9 +99,6 @@ def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
 
     outputs = model.autoencode(batch.contexts)
     probs = torch.sigmoid(outputs)[..., 0, :, :]
-    #from torch.nn import functional as F
-    #target_images = torch.stack(batch.targets.image)[..., None, :, :].float()
-    #loss = F.binary_cross_entropy_with_logits(outputs, target_images, reduction='none')[..., 0, :, :]
     mle = 0.5 < probs
 
     for i in range(len(probs)):
@@ -197,7 +194,6 @@ def main(args=None) -> None:
     torch.autograd.set_detect_anomaly(training.detect_anomalies)
 
     optimizer = optim.AdamW(model.parameters(), lr=training.learning_rate)
-    #optimizer = optim.Adam(model.parameters(), lr=learning_rate, amsgrad=True)
     scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_factor_fn(training))
 
     start_step = training.start_step
@@ -221,10 +217,6 @@ def main(args=None) -> None:
     save_steps       = training.save_steps
     timings_steps    = training.timings_steps
     validate_steps   = training.validate_steps
-
-    #torch.backends.cuda.matmul.allow_tf32 = True
-    #torch.backends.cudnn.benchmark = True
-    #torch.backends.cudnn.allow_tf32 = True
 
     train_batches, validate_batches, num_batches = batch_iters_from_config(cfg)
     num_validate_batches = min(num_batches, training.num_validate_batches)
@@ -261,7 +253,6 @@ def main(args=None) -> None:
                           for i in tqdm(range(num_validate_batches), desc='val', leave=False)]
                 lv = lv(np.mean([loss.nll.item()      for loss in losses]))
                 av = av(np.mean([loss.accuracy.item() for loss in losses]))
-                #scheduler.step(float(lv))
 
         if divisible(step, sample_steps):
             with evaled(model), stats.timed('sampling'):

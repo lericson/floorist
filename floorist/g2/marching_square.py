@@ -39,7 +39,6 @@ def _lut(dims=2) -> torch.Tensor:
     for u, v, w in triplets:
         s = weights[u] + weights[v] + weights[w]
         assert edges_sum[s] is None, (s, (u, v, w), edges_sum[s])
-        #edges_sum[s] = ((u, v), (v, w))
         edges_sum[s] = (u, w)
 
     def seg(u, v): return (pos[u], pos[v])

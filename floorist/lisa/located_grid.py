@@ -72,8 +72,6 @@ class LocatedGrid(np.ndarray):
         xmin, ymin = corners_xy.min(axis=0)
         xmax, ymax = corners_xy.max(axis=0)
         return (xmin, xmax, ymin, ymax)
-        #(xmin, ymin), (xmax, ymax) = P@np.diag(self.scale_xy).T + self.origin_xy
-        #return (xmin, xmax, ymin, ymax)
 
     def _get_mpl_transform(self):
         from matplotlib.transforms import Affine2D
@@ -107,10 +105,6 @@ class LocatedGrid(np.ndarray):
         im._scale_norm(None, vmin, vmax)
         ax.add_image(im)
         return im
-        #ax.imshow(self,
-        #          transform=transform,
-        #          interpolation=interpolation,
-        #          **kw)
 
     def __array_finalize__(self, obj):
 
@@ -205,7 +199,6 @@ class LocatedGrid(np.ndarray):
                 compensate_subpixel = True
         if compensate_subpixel:
             p_ij = p_ij + 0.5
-        #p_xy = (self.xy_trans_ij @ (p_ij + 0.5 - self.origin_ij).T).T + self.origin_xy
         p_xy = (p_ij - self.origin_ij) @ self.xy_trans_ij.T + self.origin_xy
         return p_xy
 

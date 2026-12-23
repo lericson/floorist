@@ -66,8 +66,6 @@ class Adapter(nn.Module):
         x = self.adapt(x)
         x = self.backend(x)
         x = x['out'] if isinstance(x, Mapping) else x
-        #if x.shape == (*b, 1, h, w):
-        #    return x
         x = x.reshape((*b, 1, h, w))
         return x
 

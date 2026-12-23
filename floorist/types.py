@@ -7,7 +7,6 @@ from typing import (Any, ClassVar, Collection, Generic, Iterable, Iterator,
 import numpy as np
 import torch
 
-Matching: TypeAlias = Literal['optimal', 'diagonal', 'direct']
 Modality: TypeAlias = Literal['context_segments', 'context_gridmap',
                               'target_segments', 'target_gridmap']
 

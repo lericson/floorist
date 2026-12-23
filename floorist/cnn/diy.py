@@ -34,7 +34,6 @@ class MegaModel(nn.Module):
     def __init__(self, in_channels: int) -> None:
         super().__init__()
         hparams = [(None, 64), (11, 128), (6, 256), (4, 512)]
-        #hparams = [(None, 256), (11, 512), (6, 1024), (4, 2048)]
         (_,  K1, K2, K3), (C0, C1, C2, C3) = zip(*hparams)
         self.down = nn.ModuleList([
             MegaConv(in_channels, C0, kernel_size=1),

@@ -234,7 +234,6 @@ def offset_segments(segs, offset):
     b = segs[..., 1, :]
     dr  = (b-a)/2.0
     mid = (b+a)/2.0
-    #norm = np.linalg.norm(dr, axis=-1, keepdims=True)
     norm = np.sqrt((dr**2).sum(axis=-1))
     # Force zero norms to one, dr will be zero anyway
     norm[norm == 0.0] = 1.0

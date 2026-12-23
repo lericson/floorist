@@ -119,15 +119,6 @@ def realign_windows(windows, walls):
                  f'{windows[i]}\n'
                  f'{windows_[i]}')
 
-    if 0:
-        assert windows.shape[1:] == (2, 2)
-        vertices = windows.reshape(-1, 2)
-        projection = project_lines_points(walls, vertices)
-        distances = np.linalg.norm(projection - vertices, axis=-1)
-        best_match = distances.argmin(axis=0)
-        vertices_ = projection[best_match, np.arange(distances.shape[1]), :]
-        windows_ = vertices_.reshape(-1, 2, 2)
-
     return windows_
 
 
@@ -157,17 +148,12 @@ def _old_exterior_windows(segs: np.ndarray, polylines: np.ndarray) -> np.ndarray
         x_i, y_i = 0.5*(segs[i, 1] - segs[i, 0])
 
         norm = np.sqrt(x_i**2 + y_i**2)
-        #if norm < 1e-9:
-        #    continue
         assert norm > 1e-12
 
         # Rotate and translate so current segment runs along the Y axis, with
         # its midpoint on the origin. The X axis is then the normal line.
         R_i = np.array([[  y_i,  x_i],
                         [ -x_i,  y_i]]) / norm
-
-        #ls = segs[i]
-        #ls_ = (ls - t_i) @ R_i
 
         sign_last = 0
         keep[i] = True
@@ -178,11 +164,9 @@ def _old_exterior_windows(segs: np.ndarray, polylines: np.ndarray) -> np.ndarray
                 continue
 
             pl_ = (pl - t_i) @ R_i
-            #del pl
 
             xa_, ya_ = pl_[0]
             xb_, yb_ = pl_[1]
-            #del pl_
 
             # PL is perpendicular to X axis, ignore
             if np.abs(ya_ - yb_) < 1e-3:

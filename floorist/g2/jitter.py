@@ -35,7 +35,6 @@ def rotate_image_coords(R, I, J):
 def image_coords(im_shape, *, device=None, dtype=None):
     if hasattr(im_shape, 'shape'):
         device   = im_shape.device if device is None else device
-        #dtype    = im_shape.device if dtype  is None else dtype
         im_shape = im_shape.shape
     kw = dict(device=device, dtype=dtype)
     rows, cols = im_shape[-2:]
@@ -72,11 +71,6 @@ def sample_rotation_matrix(**kw):
         R_sign[:, 0] *= -1
     if reflect_y:
         R_sign[:, 1] *= -1
-
-    #theta = torch.empty_like(coin_prob).uniform_(-torch.pi, torch.pi)
-    #R_theta = torch.tensor([[torch.cos(theta), -torch.sin(theta)],
-    #                        [torch.sin(theta),  torch.cos(theta)]],
-    #                       **kw)
 
     return R_perm @ R_sign
 

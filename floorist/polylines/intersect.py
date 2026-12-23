@@ -132,13 +132,7 @@ def _split_intersection_impl(segs, along):
         x_ints[num_int] = x2i_
         num_int += 1
 
-        # Important that x_ints is sorted by np.unique() here.
-        #x_ints = np.unique(x_ints)
-        #num_int = x_ints.shape[0]
         num_int = unique_inplace(x_ints[:num_int])
-
-        # X coordinates must be strictly increasing. Invariant from np.unique()
-        #assert np.all(x_ints[:-1] < x_ints[1:])
 
         for j in range(num_int):
             xj_ = x_ints[j]
@@ -162,7 +156,6 @@ def _split_intersection_impl(segs, along):
 def _split_intersection_impl_list(segs, along):
 
     out = []
-    #tol = 1e-12
     along_ = np.empty_like(along)
 
     # Iterate over each line, split at its intersections.
@@ -213,7 +206,6 @@ def _split_intersection_impl_list(segs, along):
         # 10.      x = x1 + t(x2 - x1)   analogous to 2-5
         #
         # If y1 = y2, the X intercept is undefined.
-        #with np.errstate(divide='ignore', invalid='ignore'):
         T_ = Y1_/(Y1_ - Y2_)
         X_int = X1_ + T_*(X2_ - X1_)
 
@@ -235,17 +227,11 @@ def _split_intersection_impl_list(segs, along):
         # Important that X_out is sorted by np.unique() here.
         X_out = np.unique(X_out)
 
-        # X coordinates must be strictly increasing. Invariant from np.unique()
-        #assert np.all(X_out[:-1] < X_out[1:])
-
         # Create segments from pairs of X_out coordinates, let their y = 0.
         num_int = X_out.shape[0]
         verts_out = np.empty((num_int, 2))
         num_out = 0
         for j in range(num_int):
-            # Skip intersections at nearly same place
-            #if 0 < j and X_out[j] - X_out[j-1] < tol:
-            #    continue
             verts_out[num_out, :] = np.array([X_out[j], 0.0]) @ R.T + ai
             num_out += 1
 
@@ -277,7 +263,6 @@ if __name__ == "__main__":
             print(f'\r\x1b[2K{stmt}', end='', flush=True)
             t = Timer(stmt, globals=globs)
             number, dt = t.autorange()
-            #number = 2000
             times_list = t.repeat(repeat, number)
             times_arr = np.array(times_list) / number
             timeses.append(times_arr)

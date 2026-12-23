@@ -7,7 +7,6 @@ from torch.nn import init
 from torch.nn.parameter import Parameter
 
 
-#weight_init_ = init.normal_
 weight_init_ = init.xavier_uniform_
 
 
@@ -74,17 +73,6 @@ class VertexSequenceEncoder(nn.Module):
             # function of the set of segments.
             swap = (r2[:, 1] < r2[:, 0]) | ((r2[:, 1] == r2[:, 0]) & (segments[:, 1] < segments[:, 0]))
             segments = torch.where(swap[:, None], segments.flip(-1), segments)
-
-        # Remove zero length segments
-        #segments = segments[segments[..., 0] != segments[..., 1]]
-
-        # Flip so first endpoint is lower one.
-        #flip = segments[..., 1] < segments[..., 0]
-        #tmp = segments.clone()
-        #segments[flip, 0] = tmp[flip, 1]
-        #segments[flip, 1] = tmp[flip, 0]
-
-        #segments = torch.unique(segments, dim=0)
 
         tokens       = torch.empty(2 + len(segments)*num_verts_seg,
                                    device=segments.device,
@@ -243,7 +231,6 @@ class SequenceEmbedding(nn.Module):
             self.token_embed_weight  = embed_param(self.vocab_size)
         else:
             self.code_embed_weight   = embed_param(NUM_CODE_TOKENS)
-        #self.position_embed          = embed_param(self.max_num_tokens)
         self.vert_coord_embed_weight = embed_param(NUM_VERTICES_PER_SEGMENT)
         self.seg_num_embed_weight    = embed_param(self.max_num_segments)
         self.reset_parameters()
@@ -253,7 +240,6 @@ class SequenceEmbedding(nn.Module):
             weight_init_(self.token_embed_weight)
         else:
             weight_init_(self.code_embed_weight)
-        #weight_init_(self.position_embed)
         weight_init_(self.vert_coord_embed_weight)
         weight_init_(self.seg_num_embed_weight)
 
@@ -280,7 +266,6 @@ class SequenceEmbedding(nn.Module):
         seq_embed = torch.zeros((self.max_num_tokens, self.embed_dim),
                                 device=token_embed.device,
                                 dtype=token_embed.dtype)
-        #seq_embed = self.position_embed.clone()
         seq_embed[:num_tokens] += token_embed
 
         # Add per-vertex coordinate embedding. Important! Token sequence can
@@ -297,9 +282,6 @@ class SequenceEmbedding(nn.Module):
 
         vert_embed += self.vert_coord_embed_weight[None]
         vert_embed += self.seg_num_embed_weight[:num_segs, None]
-
-        #assert torch.all(seq_embed[1:][:num_verts] == vert_embed.reshape(-1, self.embed_dim))
-        #breakpoint()
 
         seq_embed[num_tokens:] = 0.0
 

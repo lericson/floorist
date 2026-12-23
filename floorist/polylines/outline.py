@@ -52,7 +52,6 @@ def sort_nodes(G: nx.Graph) -> nx.Graph[int]:
 
 def merge_nearby_points(G: nx.Graph[int | frozenset[int]], tol: float = 1e-3) -> nx.Graph[int]:
 
-    #G_ = cast(nx.Graph[int | frozenset[int]], G.copy())
     G_ = G.copy()
     u: int | frozenset[int]
     clique: set[int] | frozenset[int]
@@ -79,11 +78,9 @@ def merge_nearby_points(G: nx.Graph[int | frozenset[int]], tol: float = 1e-3) ->
                 updated = True
                 s.update(clique)
 
-    #cliques = set(map(frozenset, clique_map.values()))
     cliques = {frozenset(clique) for clique in clique_map.values()}
     for clique in cliques:
         point = points[list(clique)].mean(axis=0)
-        #print(len(clique), point, clique)
         G_.add_node(clique, point=point)
         neighbors = set()
         for u in clique:
@@ -294,7 +291,6 @@ def _find_outline(G, walls, uv, vertices_tree, *,
         reachable_map = {w_: (d, w)
                          for w in set(G._adj[v]) - visited
                          for d, w_ in reachable(G, w, 0.0, max_dist=2*max_gap, visited=set(visited))}
-        #reachable_map = {}
 
         _, Ws = vertices_tree.query(points[v],
                                     k=20,
@@ -332,9 +328,6 @@ def _find_outline(G, walls, uv, vertices_tree, *,
                 continue
 
             theta = clockwise_angle(line_vu, line_vw)
-
-            #debug((u, v), line_uv.edge, line_uv.direction,
-            #      (v, w), line_vw.edge, line_vw.direction)
 
             debug(f'w={w:4d} '
                   f'θ={theta:.3f} '

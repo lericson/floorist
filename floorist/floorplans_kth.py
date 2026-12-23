@@ -307,7 +307,6 @@ _ap_show.add_argument('filenames', nargs='+', type=Path, help='XML or SVG files 
 _ap_xml2svg = _ap_sub.add_parser('xml2svg')
 _ap_xml2svg.add_argument('--force', '-f', default=False, action='store_true', help='Overwrite existing')
 _ap_xml2svg.add_argument('filenames', nargs='+', type=Path, help='XML files to show convert')
-#_ap_svg2xml = _ap_sub.add_parser('svg2xml')
 
 
 def main():
@@ -315,7 +314,6 @@ def main():
     args = _ap.parse_args()
     logcolor.basic_config(level=logging.DEBUG if args.debug else logging.INFO)
 
-    #filepaths = [Path(p) for p in args.filenames]
     floorplans = load_all(args.filenames, deduplicate=not args.allow_duplicates)
 
     if args.command == 'show':
@@ -325,9 +323,6 @@ def main():
             xml2svg(floorplan, force=args.force)
     elif args.command == 'svg2xml':
         raise NotImplementedError
-        #out = fp.filepath.with_suffix('.xml')
-        #dump_xml(floorplan, out_file)
-    #load_svg(fns[0])
 
 
 if __name__ == "__main__":
