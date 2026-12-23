@@ -147,12 +147,14 @@ bits/token, 81.1 %. Increase in loss (bits/token):
 - Seen in the streaming demo (2026-12-23): distance order plus the 6-cell
   dicing makes the model emit short "linelets" ring by ring in a spiral
   outward from the robot, not walls one at a time. Every long wall is many
-  dice-sized pieces placed at different times. Worth trying: an order that
-  follows each wall (polyline traversal, walls sorted by their nearest point),
-  and coarser or no dicing, which would also shorten the sequences. Dicing
-  bounds each second endpoint to the first's tile, which is why the second
-  endpoint is cheap (0.54 bits vs 1.78 for the first); without it, the second
-  endpoint gets harder.
+  dice-sized pieces placed at different times. Smarter orders (following each
+  wall) were tried before and rejected: the smarter the order, the more the
+  network has to work out just to emit segments in it, while distance order
+  is a local rule (the nearest segment not yet emitted). What remains worth
+  trying is the same distance order with coarser or no dicing: the order rule
+  is unchanged and sequences get shorter, but the second endpoint gets
+  harder. Dicing bounds it to the first endpoint's tile, which is why it is
+  cheap now (0.54 bits vs 1.78 for the first).
 
 ## Results: vertex embedding A/B (2026-12-20/21, overnight on the M1)
 
