@@ -87,9 +87,10 @@ train/test split by building.
 
 - [x] License: MIT (`LICENSE`), for the code and the weights.
 - [x] `pyproject.toml`: URLs, description, extras.
-- [ ] The KTH floor plans may be redistributed. Publish the generated dataset
-      on the Hugging Face Hub (see below), with the KTH citation, and still
-      document `make_dataset.sh`.
+- [x] Floor plans, split and test paths on the Hub as `lericson/kth-floorplans`
+      (private); model as `lericson/floorist` (private). No generated data.
+- [x] GitHub: old repo renamed `lericson/floorist-old` and archived; this
+      branch pushed as `main` of a new private `lericson/floorist`; CI passes.
 - [x] `exp_*` scripts and `select_gpu.sh` replaced by config sections (README table).
 - [x] README: install, data, training, evaluation, citation (RA-L 9(8), DOI from Crossref).
 - [x] Pretrained-model tables filled in from `runs/baseline/` (1.116 / 82.1 %, nowindow 1.123 / 81.9 %).
@@ -97,6 +98,31 @@ train/test split by building.
 - [x] `floorist/cnn` kept (U-Net baseline); SETR option removed.
 - [ ] `floorist/g2/static`: pixi-sound v6 is MIT (keep its notice). `bonk.mp3`
       is of unknown origin but too short to be copyrightable.
+
+## Before going public (repo review, 2026-12-23)
+
+- [ ] **Rewrite history** to drop `notebooks/` (6 notebooks up to 13 MB with
+      outputs, `Makefile`, `job.sh`), added by the extraction commit and removed
+      in `966201a`. `git filter-repo --path notebooks --invert-paths`, then
+      force-push `main`. Do it when no one else is committing to the branch.
+- [ ] Dead code and debug branches: the `matching` option and `make_costmap`
+      in `g2/model.py`; `if not '...':` blocks in `g2/eval_ig.py`, `g2/model.py`,
+      `g2/sample.py` (2), `lisa/occupancy_grid.py`, `polylines/dedupe.py`;
+      `if 0:` in `floorist/sample.py`; commented-out code (8+ lines each) in
+      `g2/sample.py`, `polylines/outline.py`, `polylines/dedupe.py`,
+      `g2/embed.py`, `lisa/occupancy_grid.py`, `g2/model.py`,
+      `lisa/located_grid.py`, `g2/vit.py`, `g2/main.py`.
+- [ ] `g2/model.py`: "FIXME Cut EOS and SOS from context sequence?" Check
+      whether context segment sequences carry START/STOP tokens into the
+      memory, and decide.
+- [ ] Decide what of `RESEARCH.md` and `TODO.md` goes public. Suggestion:
+      keep `RESEARCH.md` (as notes), turn the open TODO items into GitHub
+      issues and delete `TODO.md`.
+- [ ] `stubs/` is only for mypy, which CI does not run. Add a mypy step or
+      drop the stubs and the `[tool.mypy]` section.
+- [ ] Once the static demo works, decide whether `floorist/g2/static` and
+      `web.py` (Flask) stay as a local demo or go.
+- [ ] `g2/print_module_tree.py` is a development tool; keep or drop.
 
 ## Hugging Face
 
