@@ -8,7 +8,7 @@ tags:
 - occupancy-grid
 - autoregressive
 datasets:
-- lericson/floorist-kth
+- lericson/kth-floorplans
 ---
 
 # Floorist
@@ -65,7 +65,7 @@ steps.
 ## Evaluation
 
 Test loss per target token on the
-[released test set](https://huggingface.co/datasets/lericson/floorist-kth)
+[released test set](https://huggingface.co/datasets/lericson/kth-floorplans)
 (9 plans, 450 paths, 15,873 samples):
 
 | Model | Loss (bits/token) | Accuracy (%) |

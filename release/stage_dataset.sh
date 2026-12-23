@@ -1,11 +1,11 @@
 #!/bin/bash
-# Stage the Hugging Face dataset repository lericson/floorist-kth.
+# Stage the Hugging Face dataset repository lericson/kth-floorplans.
 #
 # Usage: release/stage_dataset.sh KTH_DIR OUT_DIR
 #
 # Copies the KTH floor plan XMLs, the split lists, the test paths and the
 # dataset card into OUT_DIR. Upload with
-#   hf upload lericson/floorist-kth OUT_DIR . --repo-type=dataset
+#   hf upload lericson/kth-floorplans OUT_DIR . --repo-type=dataset
 set -euo pipefail
 (( $# == 2 )) || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
 kth_dir="$1" out_dir="$2"
