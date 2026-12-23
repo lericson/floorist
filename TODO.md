@@ -96,7 +96,7 @@ train/test split by building.
 - [x] Pretrained-model tables filled in from `runs/baseline/` (1.116 / 82.1 %, nowindow 1.123 / 81.9 %).
 - [ ] Add a minimal "train on a tiny dataset" path and a CI smoke test.
 - [x] `floorist/cnn` kept (U-Net baseline); SETR option removed.
-- [ ] `floorist/g2/static`: pixi-sound v6 is MIT (keep its notice). `bonk.mp3`
+- [x] (old demo removed; `demo/` keeps pixi-sound's MIT notice) `floorist/g2/static`: pixi-sound v6 is MIT (keep its notice). `bonk.mp3`
       is of unknown origin but too short to be copyrightable.
 
 ## Before going public (repo review, 2026-12-23)
@@ -123,8 +123,7 @@ train/test split by building.
       issues and delete `TODO.md`.
 - [ ] `stubs/` is only for mypy, which CI does not run. Add a mypy step or
       drop the stubs and the `[tool.mypy]` section.
-- [ ] Once the static demo works, decide whether `floorist/g2/static` and
-      `web.py` (Flask) stay as a local demo or go.
+- [x] The Flask demo (`floorist/g2/web.py`, `floorist/g2/static`) is removed; `demo/` replaces it.
 - [ ] `g2/print_module_tree.py` is a development tool; keep or drop.
 
 ## Hugging Face
@@ -175,7 +174,7 @@ What the mixin requires of the code:
 - [x] (`release/model_card.md`) Write a model card covering intended use, training data, resolution and
       scale (121×121 grid over 15 m), the input format (bit-packed occupancy
       grid + segments) and limitations.
-- [x] (`floorist/predict.py`; `web.py` uses it) Provide a `predict(gridmap, segments) -> segments` function that hides
+- [x] (`floorist/predict.py`) Provide a `predict(gridmap, segments) -> segments` function that hides
       tokenisation and sampling.
 
 ## Issues found along the way

@@ -32,7 +32,6 @@ dependencies = [
 [project.optional-dependencies]
 cnn  = ["torchvision"]
 hub  = ["huggingface_hub", "safetensors"]
-web  = ["flask"]
 test = ["pytest", "safetensors"]
 
 [project.urls]

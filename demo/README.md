@@ -1,6 +1,6 @@
 # Floorist demo in the browser
 
-A static version of the `floorist.g2.web` demo: drive a robot around a floor
+A static version of the old Flask demo (`floorist.g2.web`, removed): drive a robot around a floor
 plan with the arrow keys, and press Enter to predict the walls it has not seen.
 Everything runs in the browser, with no server: the LIDAR simulation and
 occupancy grid (as before), the wall segments visible in the grid, and the
@@ -27,7 +27,7 @@ once the export is uploaded there. `?map=FILE.svg` picks the floor plan.
 
 ## Files
 
-- `index.html`, `app.js`, `lib.js`: the demo page, from `floorist/g2/static`
+- `index.html`, `app.js`, `lib.js`: the demo page, from the old `floorist/g2/static`
   (`index.html`, `appnew.js`, `lib.js`), with the server request replaced by
   in-browser prediction and a loading indicator.
 - `js/visible.js`: `floorist.predict.visible_segments` in JavaScript: marching
