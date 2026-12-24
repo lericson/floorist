@@ -420,7 +420,7 @@ demo ran in Firefox, resumed from batch 20,000):
   count-dependent attention sink, and makes the context's STOP carry the
   segment count. But it is not a source of gains.
 
-## Canonical segment order (2026-12-24, not yet trained)
+## Canonical segment order (2026-12-24)
 
 The data's distance order is computed in the original frame before
 quantization. On the vertex grid, 19.4 % of adjacent target pairs are at equal
@@ -435,8 +435,30 @@ by the closest point on each segment: for 100 % of segments the closest point
 is an endpoint, since dicing cuts walls on a 6-cell grid through the robot's
 cell (60 = 6·10), exactly at the foot of the perpendicular. It reorders 95 %
 of test sequences and moves 12.6 % of tokens; it costs 0.6 ms per batch of 6
-on CPU (a training step is ~1 s). Off by default; A/B it against the
-overnight runs.
+on CPU (a training step is ~1 s). It is part of the `flooral` definition since
+the restructuring.
+
+**Trained** (`runs/night/flooral_corder`, 2026-12-24, the overnight recipe with
+the mask on, otherwise identical to `flooral_mask`; 8.6 h):
+
+| Examples seen | 6 k | 18 k | 36 k | 48 k | 54 k | 60 k | 72 k | 84 k | full test set |
+|---|---|---|---|---|---|---|---|---|---|
+| data order (`flooral_mask`) | 4.42 | 3.01 | 2.36 | 2.10 | 1.99 | 1.91 | 1.80 | 1.72 | 1.734 bits, 70.7 % |
+| canonical order | 4.28 | 2.76 | 2.11 | 1.81 | 1.70 | 1.64 | 1.54 | 1.52 | **1.497 bits, 77.1 %** |
+
+- **Canonical order is 0.24 bits/token better on the full test set, and 6.4
+  points more accurate,** ahead from the first validation on and by about
+  0.25–0.3 bits through most of the run. The largest single gain so far.
+- The losses are comparable: both are the likelihood of the same wall set
+  serialized by a deterministic rule. The data's rule breaks ties by sub-cell
+  positions the model cannot see, so part of what canonical order removes is
+  order entropy the model could never learn; the accuracy gain suggests the
+  walls also get easier to predict.
+- Evaluated twice: with the pre-restructure code (`floorist.g2.evaluate
+  --model.canonical_order=true`) and with the new `flooral.evaluate`;
+  identical to 4 decimals.
+- Still 0.38 bits from the pretrained Floorist's 1.116 after ~2 % of its
+  training examples, and still improving at the end.
 
 ## Plan
 
