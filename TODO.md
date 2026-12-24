@@ -12,6 +12,14 @@ Research findings and the experiment plan are in `RESEARCH.md`.
       by role: data generation (`lisa`, annotation), datasets, models (one
       module per model), training, evaluation and export, with a small
       public API (`hub`, `predict`).
+- [ ] **One website tree.** `site/` (project page, lericson.se/floorist/) and
+      `demo/` (lericson.se/floorist/demo/) are built and deployed separately,
+      and deploying `site/` with `rsync --delete` would wipe the demo on the
+      server. Merge them into one tree that mirrors the URLs (`web/`, with
+      the demo, its tests and tools in `web/demo/`), one build script that
+      produces the deployable tree (page, demo with the Hub model URL, no
+      tests, `node_modules`, local model or vendored onnxruntime), and one
+      deploy: `rsync -a --delete build/ moln:project_pages/floorist/`.
 - [ ] **One definition of Flooral, no feature flags.** Today Flooral is
       `floorist` plus flags spread over the config: `canonical_endpoints`,
       `canonical_order`, `mask_memory`, `vertex_embedding`,
