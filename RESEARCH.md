@@ -156,6 +156,73 @@ bits/token, 81.1 %. Increase in loss (bits/token):
   harder. Dicing bounds it to the first endpoint's tile, which is why it is
   cheap now (0.54 bits vs 1.78 for the first).
 
+### Exposure bias, random order and set prediction (discussion, 2026-12-24)
+
+- **Distance order narrows the training prefixes.** Every training prefix is
+  "all segments nearer than some radius, complete". When sampling emits a
+  farther segment while a nearer one is missing, or a phantom wall, the
+  prefix has a hole never seen in training, and nothing teaches the model to
+  recover (exposure bias).
+- **Random target order** (reshuffled each time an example is seen) covers
+  arbitrary prefixes, but each step must spread mass over all remaining
+  segments: per-token loss goes up by roughly the order's entropy, without the
+  walls being predicted any worse.
+- **Hungarian matching is for parallel set prediction** (DETR); its
+  autoregressive analogue is a set-valued next-token loss,
+  −log Σ_{s remaining} p(s). The model then picks its own order and is never
+  penalised for which wall it names next. With random-order prefixes this is
+  order-agnostic set generation. 2023 had a `matching` option ('optimal' with
+  a Hungarian cost map, 'diagonal'); it was unused and removed in the
+  release cleanup (still in `traj` on `floorist-old`).
+- **Comparisons across these need a set-level metric** (information-gain error,
+  or the likelihood of the whole wall set): bits per token change meaning.
+- **Cheapest first test:** distance order with noise on the sort keys in
+  training, so prefixes sometimes have holes.
+- **Set prediction (DETR/MapTR-style query objects)** is viable: MapTR predicts
+  vectorised map polylines with learned queries and Hungarian matching. Gains:
+  no exposure bias, one forward pass (fast demo), no order to learn. Costs:
+  - it gives per-query marginals (a wall and an existence probability), not
+    coherent joint samples: "the corridor turns left or right" becomes two
+    half-confident walls instead of two clean alternatives. Fine if
+    information gain only needs marginals; worse for sampling layouts;
+  - one-shot coordination between queries trains slowly (DETR ~500 epochs;
+    DN-DETR/DINO denoising and deformable attention help a lot), far more
+    than an M1 allows;
+  - a fixed query count, and regressed polyline coordinates instead of vertex
+    tokens: a different model end to end.
+  Autoregression avoids one-shotting the prediction, which was the reason for
+  choosing it; keep it as the main model and attack exposure bias inside it.
+
+### Ideas from MapTR for the autoregressive model
+
+1. **Denoising prefixes** (from DN-DETR/MapTR training): corrupt the prefix during
+   training by dropping, jittering or inserting segments, and keep the target
+   as the true remaining set. This is the autoregressive form of denoising
+   queries, and it attacks exposure bias directly.
+2. **Permutation-equivalent endpoints** in the loss instead of a canonical rule:
+   the first endpoint's target is either end, −log(p(a) + p(b)), and the
+   second is then determined. The model picks the orientation it finds easy;
+   canonical endpoints impose one.
+3. **Walls as polylines, not diced pieces:** MapTR predicts each element as a
+   polyline with a fixed number of points. A wall would become a few tokens
+   (start, end, or a short polyline) instead of many dice-sized pieces, which
+   also removes the spiral of linelets and shortens sequences. Dicing's cheap
+   second endpoint is lost; check the cost.
+4. **Hierarchy:** MapTR's instance queries plus point queries. The
+   autoregressive version: a token that commits to "a wall near here"
+   (coarse), then its exact points (fine). Close to first endpoint then
+   second, but with a coarse step.
+5. **Deep supervision:** DETR and MapTR put the loss on every decoder layer.
+   Cheap to add (shared projection on each layer's output). It may speed up
+   training, and the ablation shows the earlier layers already do real work.
+6. **Local cross-attention around the current point** (MapTR's deformable
+   attention on bird's-eye-view features): attend mostly to image patches
+   near the previous vertex. Cheaper, and a stronger spatial prior than 2D
+   RoPE was.
+7. **A direction term:** MapTR adds an edge-direction loss. Here, an auxiliary
+   head regressing the segment's continuous direction or length could
+   sharpen the second endpoint.
+
 ## Results: vertex embedding A/B (2026-12-20/21, overnight on the M1)
 
 Setup (`runs/ab/`, scripts `make_data.sh`, `sweep.sh`, `ab.sh`, `train.sh`; log
