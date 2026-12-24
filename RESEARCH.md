@@ -385,10 +385,24 @@ bits/token, 70.7 %**, against the pretrained Floorist's 1.116 bits, 82.1 %
 - The 2023 run's validation curve (digitised, `andy` test set, so only
   roughly comparable) was at ~4.7 bits after 100 k examples; this run is at
   1.73 after 90 k.
-- The control with `mask_memory` off, otherwise identical, runs next
-  (`runs/night/flooral_nomask`); until it is done, the mask's effect is
-  unknown.
 - Model: `runs/night/flooral_mask/model.pt` (not published).
+
+**Control: the same run with `mask_memory` off** (`runs/night/flooral_nomask`,
+2026-12-24; crashed once with MPS out-of-memory at batch 20,800 while the
+demo ran in Firefox, resumed from batch 20,000):
+
+| Examples seen | 6 k | 18 k | 36 k | 48 k | 54 k | 60 k | 72 k | 84 k | full test set |
+|---|---|---|---|---|---|---|---|---|---|
+| mask on (bits) | 4.42 | 3.01 | 2.36 | 2.10 | 1.99 | 1.91 | 1.80 | 1.72 | **1.734**, 70.7 % |
+| mask off (bits) | 4.33 | 2.98 | 2.43 | 2.22 | 2.09 | 1.96 | 1.80 | 1.75 | **1.735**, 71.1 % |
+
+- **No measurable effect at the end**: 1.734 vs 1.735 bits. The masked run
+  was ahead by up to 0.12 bits mid-run (48–54 k examples), and the gap closed
+  as the learning rate decayed. That is within what one seed per arm can
+  tell apart.
+- Keep `mask_memory` on for flooral: it costs nothing, removes the
+  count-dependent attention sink, and makes the context's STOP carry the
+  segment count. But it is not a source of gains.
 
 ## Plan
 
