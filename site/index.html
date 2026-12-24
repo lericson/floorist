@@ -1,0 +1,180 @@
+<!doctype html>
+<!-- vim: et sts=2 sw=2 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans</title>
+    <meta name="description" content="Floorist predicts the walls a robot has not seen yet, from the occupancy grid it has mapped so far. Paper, code, model, dataset and an in-browser demo.">
+    <style>
+      body { max-width: 52rem; margin: 0 auto; padding: 0 1rem 3rem; font: 17px/1.5 Georgia, 'Times New Roman', serif; color: #222; }
+      h1 { font-size: 1.9rem; line-height: 1.25; margin: 2.5rem 0 0.5rem; text-align: center; }
+      h2 { font-size: 1.3rem; margin-top: 2.5rem; border-bottom: 1px solid #ddd; }
+      .authors, .venue { text-align: center; margin: 0.25rem 0; }
+      .authors { font-size: 1.2rem; }
+      .venue { color: #555; }
+      .emblems { text-align: center; margin: 1.5rem 0; }
+      .emblems img { height: 4rem; margin: 0 1rem; vertical-align: middle; }
+      nav.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1.5rem; margin: 1.5rem 0; font-size: 1.1rem; }
+      .teaser { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; justify-content: center; margin: 2rem 0; }
+      .teaser video { width: 300px; max-width: 100%; border: 1px solid #ccc; }
+      .teaser p { flex: 1 1 18rem; margin: 0; }
+      .abstract { text-align: justify; }
+      figure { margin: 2rem 0; text-align: center; }
+      figure img { max-width: 100%; height: auto; }
+      figcaption { font-size: 0.95rem; color: #444; text-align: left; margin-top: 0.5rem; }
+      table { border-collapse: collapse; margin: 1rem auto; font-size: 0.95rem; }
+      th, td { padding: 0.25rem 0.75rem; border-bottom: 1px solid #ddd; text-align: right; }
+      th:first-child, td:first-child { text-align: left; }
+      pre { background: #f5f5f5; padding: 0.75rem 1rem; overflow-x: auto; font-size: 0.85rem; position: relative; }
+      button.copy { position: absolute; top: 0.4rem; right: 0.4rem; font-size: 0.8rem; }
+      .note { font-size: 0.9rem; color: #555; }
+      .scroll { overflow-x: auto; }
+      p code { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <h1>Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans</h1>
+    <p class="authors">Ludvig Ericson, Patric Jensfelt</p>
+    <p class="venue">Division of Robotics, Perception and Learning, KTH Royal Institute of Technology</p>
+    <p class="venue"><em>IEEE Robotics and Automation Letters</em>, vol. 9, no. 8, pp. 6832–6839, 2024 ·
+      <a href="https://doi.org/10.1109/LRA.2024.3410164">doi:10.1109/LRA.2024.3410164</a></p>
+    <div class="emblems">
+      <img src="kth.png" alt="KTH Royal Institute of Technology"><img src="vr.png" alt="Swedish Research Council (Vetenskapsrådet)">
+    </div>
+
+    <nav class="links">
+      <a href="https://lericson.se/papers/Ericson_2024_Floorist.pdf">Paper (PDF)</a>
+      <a href="https://arxiv.org/abs/2406.09160">arXiv</a>
+      <a href="https://lericson.se/floorist/demo/">Online demo</a>
+      <a href="https://github.com/lericson/floorist">Code</a>
+      <a href="https://huggingface.co/lericson/floorist">Model</a>
+      <a href="https://huggingface.co/datasets/lericson/kth-floorplans">Floor plans</a>
+    </nav>
+
+    <div class="teaser">
+      <video src="demo.mp4" poster="demo_poster.png" autoplay loop muted playsinline
+             aria-label="The demo predicting walls: line segments appear one by one around the robot's mapped area"></video>
+      <p>A simulated robot with a 360° LIDAR has mapped the shaded area. Floorist
+      predicts the walls it has not seen yet (orange), one line segment at a time,
+      from its occupancy grid and the walls it can already see (grey). Try it in the
+      <a href="https://lericson.se/floorist/demo/">online demo</a>: drive the robot
+      with the arrow keys and press Enter. It runs entirely in your browser; the
+      model (about 80 MB) is downloaded when you first predict.</p>
+    </div>
+
+    <h2>Abstract</h2>
+    <p class="abstract">
+      In this paper, we tackle the challenge of predicting the unseen walls of
+      a partially observed environment as a set of 2D line segments,
+      conditioned on occupancy grids integrated along the trajectory of a 360°
+      LIDAR sensor. A dataset of such occupancy grids and their corresponding
+      target wall segments is collected by navigating a virtual robot between a
+      set of randomly sampled waypoints in a collection of office-scale floor
+      plans from a university campus. The line segment prediction task is
+      formulated as an autoregressive sequence prediction task, and an
+      attention-based deep network is trained on the dataset. The
+      sequence-based autoregressive formulation is evaluated through predicted
+      information gain, as in frontier-based autonomous exploration,
+      demonstrating significant improvements over both non-predictive
+      estimation and convolution-based image prediction found in the
+      literature. Ablations on key components are evaluated, as well as sensor
+      range and the occupancy grid’s metric area. Finally, model generality is
+      validated by predicting walls in a novel floor plan reconstructed
+      on-the-fly in a real-world office environment.
+    </p>
+
+    <h2>Use it</h2>
+    <p>The code, the trained models and the floor plans are open. With
+    <a href="https://github.com/lericson/floorist">the code</a> installed
+    (<code>pip install 'floorist[hub] @ git+https://github.com/lericson/floorist'</code>):</p>
+    <pre><code>from floorist.hub import from_pretrained
+from floorist.predict import predict
+
+model, cfg = from_pretrained('lericson/floorist')
+[walls] = predict(model, cfg, gridmap)   # (N, 2, 2) wall endpoints in metres, robot at the origin</code></pre>
+    <p><code>gridmap</code> is a 121×121 occupancy grid (unknown, free, occupied,
+    window) covering 15×15 m around the robot. The
+    <a href="https://huggingface.co/datasets/lericson/kth-floorplans">floor plan dataset</a>
+    has the KTH campus floor plans, the train/test split by building, and the robot
+    paths of the test set; <code>make_dataset.sh</code> in the code generates
+    training and test data from them.</p>
+
+    <h2>Results</h2>
+    <p>Median absolute error in predicted information gain at exploration
+    frontiers (cells; lower is better), and how often it is under- or
+    overestimated (paper, Table I):</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Method</th><th>LIDAR range</th><th>Median error</th><th>Under (%)</th><th>Over (%)</th></tr></thead>
+      <tbody>
+        <tr><td>Naive (no prediction)</td><td>4.5 m</td><td>1195</td><td>0.0</td><td>98.0</td></tr>
+        <tr><td>U-Net (dense image prediction)</td><td>4.5 m</td><td>452</td><td>11.3</td><td>85.9</td></tr>
+        <tr><td>Floorist, 15×15 m grid</td><td>4.5 m</td><td><strong>236</strong></td><td>28.5</td><td>66.5</td></tr>
+        <tr><td>Floorist, 30×30 m grid</td><td>4.5 m</td><td>276</td><td>34.0</td><td>58.7</td></tr>
+        <tr><td>Floorist, 15×15 m grid</td><td>9.0 m</td><td>1475</td><td>19.0</td><td>80.1</td></tr>
+        <tr><td>Floorist, 30×30 m grid</td><td>9.0 m</td><td>796</td><td>31.5</td><td>66.0</td></tr>
+      </tbody>
+    </table></div>
+    <p>Test loss per target token and accuracy of the most likely token (paper,
+    Table II), and of the published models on the released test set (9 floor
+    plans, 15,873 samples), the baseline to compare against:</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Model</th><th>Loss (bits)</th><th>Accuracy (%)</th><th>Released test set</th></tr></thead>
+      <tbody>
+        <tr><td>Floorist 15×15 m</td><td>1.13</td><td>81.7</td><td>1.116 bits, 82.1 %</td></tr>
+        <tr><td>No window labels</td><td>1.17</td><td>81.3</td><td>1.123 bits, 81.9 %</td></tr>
+        <tr><td>Shared vertex embedding</td><td>1.20</td><td>80.8</td><td></td></tr>
+        <tr><td>No context segments</td><td>1.23</td><td>80.1</td><td></td></tr>
+        <tr><td>No image encoder</td><td>1.40</td><td>78.1</td><td></td></tr>
+      </tbody>
+    </table></div>
+
+    <h2>Figures</h2>
+    <figure>
+      <img src="arch.png" alt="Diagram of the Floorist network: an image encoder and a decoder over line segment tokens">
+    </figure>
+    <figure>
+      <img src="ig_example.png" alt="Information gain at a frontier, computed with walls from no prediction, a U-Net, Floorist and the ground truth">
+    </figure>
+    <figure>
+      <img src="samples.png" alt="Predicted and true walls along sections of test trajectories">
+      <figcaption>Predictions on random samples from the test set by (a) Floorist
+      with a 15×15 m grid, (b) a U-Net, and (c) Floorist with a 30×30 m grid. Each
+      row is a section of a single trajectory, in sequence from left to right.</figcaption>
+    </figure>
+    <figure>
+      <img src="ig_cdf.png" alt="Cumulative distribution of the error in predicted information gain">
+    </figure>
+    <p class="note">The figures are easier to read in the <a href="https://lericson.se/papers/Ericson_2024_Floorist.pdf">PDF</a>, where they are vector graphics.</p>
+
+    <h2>Citation</h2>
+    <pre id="bibtex"><button class="copy" type="button">Copy</button><code>@article{ericson2024floorist,
+  title   = {Beyond the Frontier: Predicting Unseen Walls from Occupancy Grids by Learning from Floor Plans},
+  author  = {Ericson, Ludvig and Jensfelt, Patric},
+  journal = {IEEE Robotics and Automation Letters},
+  volume  = {9},
+  number  = {8},
+  pages   = {6832--6839},
+  year    = {2024},
+  doi     = {10.1109/LRA.2024.3410164},
+}</code></pre>
+
+    <h2>Related</h2>
+    <p><a href="https://arxiv.org/abs/2203.03385">FloorGenT: Generative Vector Graphic Model of Floor Plans for Robotics</a>
+    (Ericson, Jensfelt, 2022), an earlier autoregressive model of floor plans as
+    vector graphics.</p>
+
+    <h2>Acknowledgements</h2>
+    <p>This work was supported by the Swedish Research Council. The floor plans
+    are from the KTH campus floor plan dataset: A. Aydemir, P. Jensfelt and
+    J. Folkesson, “What can we learn from 38,000 rooms? Reasoning about
+    unexplored space in indoor environments,” IROS 2012.</p>
+
+    <script>
+      document.querySelector('button.copy').addEventListener('click', async (e) => {
+        await navigator.clipboard.writeText(document.querySelector('#bibtex code').textContent);
+        e.target.textContent = 'Copied';
+      });
+    </script>
+  </body>
+</html>
