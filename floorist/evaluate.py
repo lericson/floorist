@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from floorist.config import FlooristConfig, parse_args
+from floorist.config import parse_args
 from floorist.loader import (expand_dataset_spec, exrefs_iter, exrefs_to_batches_iter, modality_fields)
 
 log = logging.getLogger(__name__)
@@ -29,11 +29,11 @@ def main(args=None) -> None:
                         help='stop after this many examples')
     cfg, ns = parse_args(args, parser=parser)
 
-    if not isinstance(cfg.model, FlooristConfig):
-        parser.error(f'model {cfg.global_.model} is not a floorist model')
+    if 'target_segments' not in cfg.model.modalities:
+        parser.error(f'model {cfg.global_.model} does not predict segments')
 
-    from floorist.model.model import model_from_config
-    model = model_from_config(cfg.model, device=cfg.device, dtype=cfg.dtype)
+    from floorist.train import build_model
+    model, _ = build_model(cfg)
     model.load_state_dict(torch.load(cfg.training.model_filename, map_location=cfg.device), strict=True)
     model.eval()
 

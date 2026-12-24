@@ -41,17 +41,17 @@ Repository = "https://github.com/lericson/floorist"
 Paper = "https://lericson.se/papers/Ericson_2024_Floorist.pdf"
 
 [tool.pytest.ini_options]
-testpaths = ["polylines", "lisa", "floorist"]
+testpaths = ["polylines", "lisa", "floorist", "flooral"]
 
 [tool.setuptools]
 py-modules = ["numpy_madvise"]
 
 [tool.setuptools.packages.find]
-include = ["polylines*", "lisa*", "floorist*"]
+include = ["polylines*", "lisa*", "floorist*", "flooral*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.ty.src]
-include = ["floorist", "tests"]
+include = ["polylines", "lisa", "floorist", "flooral"]
 
 [tool.ty.analysis]
 # Only needed by the CNN baseline (pip install -e '.[cnn]').

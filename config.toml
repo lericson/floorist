@@ -74,6 +74,12 @@ shared_segment_embedding = true
 base = "floorist"
 mask_windows = true
 
+# Floorist's sizes with Flooral's architecture (flooral/config.py); train it
+# with python -m flooral.train --model=flooral.
+[models.flooral]
+base = "floorist"
+type = "flooral"
+
 [models.floorist_nogrid]
 base = "floorist"
 modalities = ["context_segments", "target_segments"]

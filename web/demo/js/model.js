@@ -1,5 +1,5 @@
 // Floorist in onnxruntime (web or node): context tokens, the cached decoding
-// loop of floorist/g2/sample.py, and decoding tokens to wall segments.
+// loop of floorist/model/sample.py, and decoding tokens to wall segments.
 // The graphs come from `python -m floorist.onnx_export`.
 
 // Segments in metres -> the encoder's context_tokens (START, vertices, STOP,
@@ -11,15 +11,18 @@ export function contextTokens(segments, cfg) {
   const index = (x) => Math.trunc(Math.fround(Math.fround(Math.fround(x) + half)*perMetre));
   const tokens = new BigInt64Array(T).fill(BigInt(tok_stop));
   tokens[0] = BigInt(tok_start);
+  // Flooral's vertex key: squared distance from the centre, then the vertex
+  // index; endpoints by key, and with canonical_order segments by their keys.
+  const key = ([x, y]) => ((2*index(x) - (Q - 1))**2 + (2*index(y) - (Q - 1))**2)*Q*Q + index(x)*Q + index(y);
+  let segs = segments.slice(0, maxSegs).map((seg) => {
+    const verts = seg.map(([x, y]) => index(x)*Q + index(y));
+    const keys = seg.map(key);
+    return (cfg.canonical_endpoints || cfg.canonical_order) && keys[1] < keys[0]
+      ? {verts: [verts[1], verts[0]], keys: [keys[1], keys[0]]} : {verts, keys};
+  });
+  if (cfg.canonical_order) segs.sort((a, b) => a.keys[0] - b.keys[0] || a.keys[1] - b.keys[1]);
   let k = 1;
-  for (const seg of segments.slice(0, maxSegs)) {
-    let verts = seg.map(([x, y]) => index(x)*Q + index(y));
-    if (cfg.canonical_endpoints) {
-      const r2 = seg.map(([x, y]) => (2*index(x) - (Q - 1))**2 + (2*index(y) - (Q - 1))**2);
-      if (r2[1] < r2[0] || (r2[1] === r2[0] && verts[1] < verts[0])) verts = [verts[1], verts[0]];
-    }
-    for (const v of verts) tokens[k++] = BigInt(v + num_code_tokens);
-  }
+  for (const {verts} of segs) for (const v of verts) tokens[k++] = BigInt(v + num_code_tokens);
   return tokens;
 }
 

@@ -205,7 +205,8 @@ class Config(BaseConfig):
     def __post_init__(self):
         geometry = {'image_shape':      self.dataset.image_shape,
                     'vertex_grid_size': self.dataset.vertex_grid_size,
-                    'embedding_scale':  self.dataset.embedding_scale}
+                    'embedding_scale':  self.dataset.embedding_scale,
+                    'dicing_factor':    self.dataset.dicing_factor}
         changes = {}
         for name, value in geometry.items():
             if not hasattr(self.model, name):

@@ -87,9 +87,6 @@ def _registered(name: str):
 section = dataclass(frozen=True, kw_only=True)
 
 
-section = dataclass(frozen=True, kw_only=True)
-
-
 ###############################################################################
 # Sections                                                                    #
 ###############################################################################
@@ -230,7 +227,7 @@ class BaseConfig:
 
     # Kinds of named sections: global key -> (table name, base dataclass)
     kinds:           ClassVar[dict[str, tuple[str, type]]]
-    global_class:    ClassVar[type]
+    global_class:    ClassVar[type[Any]]
     # Tables and global keys of other packages' kinds, in the same file
     foreign_tables:  ClassVar[frozenset[str]] = frozenset()
     foreign_globals: ClassVar[frozenset[str]] = frozenset()

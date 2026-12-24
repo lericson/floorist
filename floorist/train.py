@@ -7,10 +7,11 @@ import math
 import shlex
 import sys
 from contextlib import contextmanager
+from dataclasses import dataclass
 from os import fspath
 from pathlib import Path
 from time import monotonic as clock
-from typing import Iterable, Mapping, SupportsFloat
+from typing import Any, Callable, Iterable, Mapping, SupportsFloat
 
 import numpy as np
 import torch
@@ -18,8 +19,8 @@ from lisa.utils import divisible
 from torch import optim
 from tqdm import tqdm
 
-from floorist.config import CNNConfig, FlooristConfig, parse_args
-from lisa.types import Batch, Example, Modality
+from floorist.config import Config, parse_args
+from lisa.types import Batch, Example
 from floorist import svg
 from floorist import ts
 from floorist.loader import batch_iters_from_config, expand_dataset_spec
@@ -66,12 +67,13 @@ def test_time_travel(x, f):
             raise SystemExit
 
 
-def _sample_segments(model, batch: Batch, filename: str, *, dataset_scale, max_num_segments) -> None:
+def sample_segments(model, batch: Batch, filename: str, cfg: Config) -> None:
+    "Draw a sample for each example in *batch* and write SVGs of them"
 
-    dataset_scale = np.broadcast_to(dataset_scale, (2,))
+    dataset_scale = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
 
     sample_segments = sample(model, batch.contexts,
-                             max_num_segments=max_num_segments)
+                             max_num_segments=getattr(cfg.model, 'max_num_segments_embed'))
 
     for i, (ex, samp_segs) in enumerate(zip(batch.unzip(), sample_segments)):
 
@@ -95,7 +97,7 @@ def _sample_segments(model, batch: Batch, filename: str, *, dataset_scale, max_n
                   filename=filename.format(i=i, ext='svg'))
 
 
-def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
+def sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str, cfg: Config) -> None:
 
     from lisa.simulate.occupancy_grid import OccupancyGrid
 
@@ -117,6 +119,39 @@ def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
             arr = (255*tensor).byte().detach().cpu().numpy()
             im = Image.fromarray(arr)
             im.save(filename.format(i=i, ext=ext))
+
+
+@dataclass(frozen=True)
+class ModelKind:
+    "How to build and sample a model of one config type (ModelConfig.type)"
+    # build(model_cfg, device=..., dtype=...) -> the model, an nn.Module with
+    # .loss(batch), and for segment models .logits and .encode_contexts
+    build:  Callable[..., Any]
+    # sample(model, batch, filename, cfg) writes samples to filename.format(i=..., ext=...)
+    sample: Callable[[torch.nn.Module, Batch, str, Config], None]
+
+
+def _build_floorist(cfg, *, device=None, dtype=None) -> torch.nn.Module:
+    from floorist.model.model import model_from_config
+    return model_from_config(cfg, device=device, dtype=dtype)
+
+
+def _build_cnn(cfg, *, device=None, dtype=None) -> torch.nn.Module:
+    from floorist.cnn.model import cnn_from_config
+    return cnn_from_config(cfg).to(device=device, dtype=dtype)
+
+
+# Model kinds by config type; other packages add theirs (flooral.train).
+MODEL_KINDS: dict[str, ModelKind] = {'floorist': ModelKind(_build_floorist, sample_segments),
+                                     'cnn':      ModelKind(_build_cnn, sample_gridmaps)}
+
+
+def build_model(cfg: Config) -> tuple[Any, ModelKind]:
+    "The model of *cfg*, on cfg.device in cfg.dtype, and its kind"
+    if (kind := MODEL_KINDS.get(cfg.model.type)) is None:
+        raise ValueError(f'models.{cfg.global_.model}: no model kind {cfg.model.type!r}; '
+                         f'known: {", ".join(MODEL_KINDS)}')
+    return kind.build(cfg.model, device=cfg.device, dtype=cfg.dtype), kind
 
 
 def lr_factor_fn(training):
@@ -175,17 +210,7 @@ def main(args=None) -> None:
     lv     = ts.TS()
     av     = ts.TS()
 
-    target_modality: Modality
-    if isinstance(cfg.model, FlooristConfig):
-        from floorist.model.model import model_from_config
-        target_modality = 'target_segments'
-        model = model_from_config(cfg.model, device=device, dtype=dtype)
-    elif isinstance(cfg.model, CNNConfig):
-        from floorist.cnn.model import cnn_from_config
-        target_modality = 'target_gridmap'
-        model = cnn_from_config(cfg.model).to(device=device, dtype=dtype)
-    else:
-        raise ValueError(cfg.model)
+    model, kind = build_model(cfg)
 
     if training.init_from and training.resume:
         raise ValueError('init_from and resume are mutually exclusive')
@@ -265,12 +290,7 @@ def main(args=None) -> None:
                     filename = Path(f'output/out_{step:09d}_{j:02d}_{{i:02d}}.{{ext}}')
                     filename.parent.mkdir(exist_ok=True)
                     batch = next(validate_batches)
-                    if target_modality == 'target_segments' and isinstance(cfg.model, FlooristConfig):
-                        _sample_segments(model, batch, filename=fspath(filename),
-                                         dataset_scale=cfg.dataset.dataset_scale,
-                                         max_num_segments=cfg.model.max_num_segments_embed)
-                    elif target_modality == 'target_gridmap':
-                        _sample_gridmaps(model, batch, filename=fspath(filename))
+                    kind.sample(model, batch, fspath(filename), cfg)
 
         if 0 < step and divisible(step, save_steps):
             torch.save(model.state_dict(), training.model_filename)
