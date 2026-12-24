@@ -415,13 +415,17 @@ The data's distance order is computed in the original frame before
 quantization. On the vertex grid, 19.4 % of adjacent target pairs are at equal
 distance (dicing makes many equidistant pieces), and their order comes from
 sub-cell positions the model never sees, so it has to guess at a fifth of
-segment boundaries. `model.canonical_order` re-sorts each set when tokenizing:
-by squared distance to the segment on the quantized vertices, ties
-lexicographically by first then second vertex in the (jittered) frame, so
-the sequence is a function of the set. It
-reorders 95 % of test sequences and moves 12.6 % of tokens; it costs 0.6 ms
-per batch of 6 on CPU (a training step is ~1 s). Off by default; A/B it
-against the overnight runs.
+segment boundaries. `model.canonical_order` re-sorts each set when tokenizing,
+with one rule for vertices, key = (squared radius, row-major index), the
+index ordering (i, j) lexicographically: endpoints by key, segments
+lexicographically by their endpoints' keys, so first endpoints come in
+nondecreasing key order. On the test data this is the same order as sorting
+by the closest point on each segment: for 100 % of segments the closest point
+is an endpoint, since dicing cuts walls on a 6-cell grid through the robot's
+cell (60 = 6·10), exactly at the foot of the perpendicular. It reorders 95 %
+of test sequences and moves 12.6 % of tokens; it costs 0.6 ms per batch of 6
+on CPU (a training step is ~1 s). Off by default; A/B it against the
+overnight runs.
 
 ## Plan
 

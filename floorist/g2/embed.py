@@ -21,14 +21,6 @@ def flatinds(arr, shape):
     return out
 
 
-def segment_dist2(segments):
-    "Squared distance from the origin to each segment (N, 2, 2)"
-    a, b = segments[:, 0], segments[:, 1]
-    ab = b - a
-    t = (-(a*ab).sum(-1) / (ab*ab).sum(-1).clamp(min=1e-12)).clamp(0.0, 1.0)
-    p = a + t[:, None]*ab
-    return (p*p).sum(-1)
-
 
 TOK_STOP = 0
 TOK_START = 1
@@ -75,32 +67,31 @@ class VertexSequenceEncoder(nn.Module):
         assert num_verts_seg == NUM_VERTICES_PER_SEGMENT
         assert num_coords_vert == NUM_COORDS_PER_VERTEX
 
-        # Vertices in doubled coordinates around the grid center, so squared
-        # distances are exact in integers.
-        centered = 2*segments - (self.vertex_grid_size - 1)
-
-        if self.canonical_endpoints:
-            r2 = (centered**2).sum(dim=-1)
+        # Squared distance of each vertex from the grid center, exact in
+        # integers (doubled coordinates).
+        r2 = ((2*segments - (self.vertex_grid_size - 1))**2).sum(dim=-1)
 
         # Lose a dimension
         segments = flatinds(segments, self.vertex_grid_size)
 
-        if self.canonical_endpoints:
-            # Nearer endpoint first, ties lexicographically (the row-major vertex
-            # index i*W + j orders (i, j) lexicographically), so the sequence is a
-            # function of the set of segments.
-            swap = (r2[:, 1] < r2[:, 0]) | ((r2[:, 1] == r2[:, 0]) & (segments[:, 1] < segments[:, 0]))
+        # Vertex key: radius first, then the row-major index i*W + j, which
+        # orders (i, j) lexicographically. One integer, exact in int64.
+        key = r2*int(torch.prod(self.vertex_grid_size)) + segments
+
+        if self.canonical_endpoints or self.canonical_order:
+            # Endpoint with the smaller key first, so the sequence is a function
+            # of the set of segments.
+            swap = key[:, 1] < key[:, 0]
             segments = torch.where(swap[:, None], segments.flip(-1), segments)
+            key = torch.where(swap[:, None], key.flip(-1), key)
 
         if self.canonical_order and len(segments):
-            # Segments by distance from the grid center to the segment, as in the
-            # data, but measured on the quantized vertices, with ties broken
-            # lexicographically by first vertex, then second vertex (via their
-            # row-major indices), in this (possibly jittered) frame: the data's
-            # tie order comes from sub-cell positions the model never sees.
-            order = torch.argsort(segments[:, 1], stable=True)
-            order = order[torch.argsort(segments[order, 0], stable=True)]
-            order = order[torch.argsort(segment_dist2(centered.double())[order], stable=True)]
+            # Segments lexicographically by their endpoints' keys, in this
+            # (possibly jittered) frame: the first endpoints then come in
+            # nondecreasing key order. The data's distance order is computed
+            # before quantization, so its ties are in an order the model cannot see.
+            order = torch.argsort(key[:, 1], stable=True)
+            order = order[torch.argsort(key[order, 0], stable=True)]
             segments = segments[order]
 
         tokens       = torch.empty(2 + len(segments)*num_verts_seg,

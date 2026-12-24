@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from floorist.g2.embed import NUM_CODE_TOKENS, VertexSequenceEncoder, segment_dist2
+from floorist.g2.embed import NUM_CODE_TOKENS, VertexSequenceEncoder
 
 
 def encoder(**kw):
@@ -26,13 +26,19 @@ def test_order_does_not_depend_on_input_order():
         assert torch.equal(enc(flipped), want)
 
 
-def test_segments_sorted_by_distance():
+def vertex_keys(tokens):
+    "(squared radius, index) as one integer, per vertex token"
+    v = tokens - NUM_CODE_TOKENS
+    i, j = v // 121, v % 121
+    return ((2*i - 120)**2 + (2*j - 120)**2)*121*121 + v
+
+
+def test_segments_sorted_by_vertex_keys():
     enc = encoder(canonical_order=True)
-    tokens = enc(random_segments(80, 1))[1:-1] - NUM_CODE_TOKENS
-    i, j = tokens // 121, tokens % 121
-    centered = (2*torch.stack((i, j), -1) - 120).reshape(-1, 2, 2).double()
-    d = segment_dist2(centered)
-    assert torch.all(d[1:] >= d[:-1])
+    k = vertex_keys(enc(random_segments(80, 1))[1:-1]).reshape(-1, 2)
+    assert torch.all(k[:, 0] <= k[:, 1])
+    pairs = k.tolist()
+    assert pairs == sorted(pairs)
 
 
 def test_sequences_match_forward():
