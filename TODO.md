@@ -127,13 +127,13 @@ train/test split by building.
 
 - [x] Hugging Face model repo `lericson/floorist` is public (2026-12-24), with
       the ONNX export in `onnx/` for the demo.
-- [ ] The demo at lericson.se/floorist/demo/ is built by
+- [x] (redeployed with the code link 2026-12-24) The demo at lericson.se/floorist/demo/ is built by
       `demo/tools/build_site.sh` (model from the Hub, onnxruntime from
       jsdelivr) and deployed to `~lericson/project_pages/floorist/demo/` on
       moln. The deployed copy leaves out the "code" link while the GitHub
       repo is private: rebuild and redeploy when it goes public.
 
-- [ ] **At publish time**, not before: delete `lericson/floorist` on GitHub and
+- [x] (2026-12-24) **At publish time**, not before: delete `lericson/floorist` on GitHub and
       create it again (public), so the feed shows "lericson created a
       repository"; push `main` and the tag `ral_2023`. Needs
       `gh auth refresh -h github.com -s delete_repo` first. Then make the Hub
