@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import logging
 import math
 import shlex
@@ -139,7 +140,8 @@ def load_checkpoint(filename, *, map_location=None) -> dict:
     """A training checkpoint. Checkpoints saved before lr_factor_fn returned
     Python floats hold numpy scalars in the scheduler state, which a weights-only
     load accepts only when allowed explicitly."""
-    from numpy.core.multiarray import scalar  # numpy._core in numpy 2
+    # numpy.core.multiarray.scalar (numpy._core in numpy 2), missing from numpy's stubs.
+    scalar = getattr(importlib.import_module('numpy.core.multiarray'), 'scalar')
     numpy_scalars = [scalar, np.dtype, type(np.dtype(np.float64))]
     with torch.serialization.safe_globals(numpy_scalars):
         return torch.load(filename, map_location=map_location, weights_only=True)
