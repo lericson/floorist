@@ -336,8 +336,10 @@ class FlooristConfig(ModelConfig):
     vertex_residual: bool = True
 
     # Put each segment's endpoint nearer the robot first (ties by vertex
-    # index). The data's endpoint order is arbitrary, and Floorist spends
-    # ~14 % of its loss on it.
+    # index). The data's endpoints are mostly in lexicographic order, but the
+    # training jitter rotates and flips them without re-sorting, so to the
+    # model the order is one of 8 rules, and Floorist spends ~14 % of its loss
+    # on it. Nearer-first is applied after the jitter and is unchanged by it.
     canonical_endpoints: bool = False
 
     # Mask the context's STOP token and padding out of cross-attention.
