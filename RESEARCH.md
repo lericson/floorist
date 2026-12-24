@@ -294,6 +294,35 @@ Floorist 2023 reached its final 1.17 bits after 4.8 M examples (~800 k steps).
   Training to the paper's loss from scratch is not realistic on this machine,
   even at a several-fold speedup; it needs a GPU.
 
+## Overnight run on the release split (2026-12-23/24, on the M1)
+
+`runs/night/flooral_mask`: `flooral` with `mask_memory` (padding masked out of
+cross-attention, STOP embedded with the segment count), `trainings.overnight`
+(15,000 optimizer steps, batch 3 × 2, lr 3e-4, 500 warmup steps, cosine to
+0.1×, clipping 1.0), on all 156 training plans at 50 paths each (286,139
+samples, `ds/train`), validated on the released test set (`ds/test`, 100
+batches). 9.5 h, 90,000 examples seen.
+
+| Examples seen | 6 k | 12 k | 24 k | 36 k | 48 k | 60 k | 72 k | 84 k |
+|---|---|---|---|---|---|---|---|---|
+| Validation (bits/token) | 4.42 | 3.45 | 2.76 | 2.36 | 2.10 | 1.91 | 1.80 | 1.73 |
+| Accuracy | 30.8 % | 42.8 % | 54.0 % | 60.5 % | 65.0 % | 68.1 % | 69.6 % | 71.0 % |
+
+Full released test set (`floorist.g2.evaluate`, 15,873 samples): **1.734
+bits/token, 70.7 %**, against the pretrained Floorist's 1.116 bits, 82.1 %
+(4.8 M examples, ~800 k steps).
+
+- Better than every A/B run (best 2.85 bits after 22,500 examples on 24 plans),
+  and still improving at the end (−0.04 bits per 6,000 examples while the
+  learning rate had decayed to its floor), so longer training would help.
+- The 2023 run's validation curve (digitised, `andy` test set, so only
+  roughly comparable) was at ~4.7 bits after 100 k examples; this run is at
+  1.73 after 90 k.
+- The control with `mask_memory` off, otherwise identical, runs next
+  (`runs/night/flooral_nomask`); until it is done, the mask's effect is
+  unknown.
+- Model: `runs/night/flooral_mask/model.pt` (not published).
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
