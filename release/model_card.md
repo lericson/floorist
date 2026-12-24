@@ -30,8 +30,9 @@ Learning from Floor Plans](https://lericson.se/papers/Ericson_2024_Floorist.pdf)
 |---|---|---|
 | `/` | `floorist` | The paper's main model: 15×15 m grids, 77 M parameters |
 | `nowindow/` | `floorist_nowindow` | The same, trained without window labels |
+| `onnx/` | `floorist` | The main model as ONNX for the [in-browser demo](https://lericson.se/floorist/demo/): an encoder and a one-step decoder with a key/value cache, int8 weights (74 MB) |
 
-Each folder holds `config.json` (the full resolved config) and
+The model folders hold `config.json` (the full resolved config) and
 `model.safetensors`. With the code installed (`pip install
 'floorist[hub] @ git+https://github.com/lericson/floorist'`):
 
