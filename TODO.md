@@ -4,6 +4,30 @@ This branch was extracted from the `traj` research branch. It contains only the
 code that the Floorist model, its data generation and its evaluation import.
 Research findings and the experiment plan are in `RESEARCH.md`.
 
+## Next: project structure and one definition of Flooral (after the demo is out)
+
+- [ ] **Rethink the package layout.** `floorist/g2/` holds several models
+      (Floorist, Flooral and its A/B variants, the CNN baseline's pieces), the
+      training loop, sampling, evaluation, data loading and export. Split it
+      by role: data generation (`lisa`, annotation), datasets, models (one
+      module per model), training, evaluation and export, with a small
+      public API (`hub`, `predict`).
+- [ ] **One definition of Flooral, no feature flags.** Today Flooral is
+      `floorist` plus flags spread over the config: `canonical_endpoints`,
+      `canonical_order`, `mask_memory`, `vertex_embedding`,
+      `vertex_features`, `vertex_residual`, `decoder.layer`,
+      `decoder.rope2d`, and A/B sections (`flooral_vtable`, `flooral_vstruct`,
+      `flooral_rope`, `flooral_nores`, `flooral_noradius`,
+      `flooral_vfourier_rztx`, `flooral_rztx` with `to_flooral`). Fix the
+      winners into the `flooral` type (canonical endpoints and order, memory
+      mask with embedded STOP, pre-norm decoder, Fourier vertex embeddings
+      with residual), drop the losing variants, and keep `floorist` exactly as
+      trained. Canonical order is not backward compatible: it changes
+      Floorist's context inputs and the sequences its test loss is measured
+      on, so it must not apply to `floorist`. The A/B results stay in
+      `RESEARCH.md` and git history; old A/B checkpoints won't load in `HEAD`
+      afterwards.
+
 ## Replication status
 
 - The pretrained `base_model` (July 2023) was trained at tag
