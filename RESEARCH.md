@@ -416,8 +416,9 @@ quantization. On the vertex grid, 19.4 % of adjacent target pairs are at equal
 distance (dicing makes many equidistant pieces), and their order comes from
 sub-cell positions the model never sees, so it has to guess at a fifth of
 segment boundaries. `model.canonical_order` re-sorts each set when tokenizing:
-by squared distance to the segment on the quantized vertices, ties by vertex
-index in the (jittered) frame, so the sequence is a function of the set. It
+by squared distance to the segment on the quantized vertices, ties
+lexicographically by first then second vertex in the (jittered) frame, so
+the sequence is a function of the set. It
 reorders 95 % of test sequences and moves 12.6 % of tokens; it costs 0.6 ms
 per batch of 6 on CPU (a training step is ~1 s). Off by default; A/B it
 against the overnight runs.

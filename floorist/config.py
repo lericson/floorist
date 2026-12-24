@@ -343,7 +343,8 @@ class FlooristConfig(ModelConfig):
     canonical_endpoints: bool = False
 
     # Re-sort segments when tokenizing: by distance from the robot on the
-    # quantized vertices, ties by vertex index. The data's distance order is
+    # quantized vertices, ties lexicographically by first then second vertex
+    # (the nearer endpoint first with canonical_endpoints). The data's distance order is
     # computed before quantization, so ~19 % of adjacent target pairs are at
     # equal distance on the vertex grid and in an order the model cannot see.
     canonical_order: bool = False

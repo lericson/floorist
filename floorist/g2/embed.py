@@ -86,15 +86,17 @@ class VertexSequenceEncoder(nn.Module):
         segments = flatinds(segments, self.vertex_grid_size)
 
         if self.canonical_endpoints:
-            # Nearer endpoint first, ties by vertex index, so the sequence is a
+            # Nearer endpoint first, ties lexicographically (the row-major vertex
+            # index i*W + j orders (i, j) lexicographically), so the sequence is a
             # function of the set of segments.
             swap = (r2[:, 1] < r2[:, 0]) | ((r2[:, 1] == r2[:, 0]) & (segments[:, 1] < segments[:, 0]))
             segments = torch.where(swap[:, None], segments.flip(-1), segments)
 
         if self.canonical_order and len(segments):
             # Segments by distance from the grid center to the segment, as in the
-            # data, but measured on the quantized vertices and with ties broken
-            # by vertex indices in this (possibly jittered) frame: the data's
+            # data, but measured on the quantized vertices, with ties broken
+            # lexicographically by first vertex, then second vertex (via their
+            # row-major indices), in this (possibly jittered) frame: the data's
             # tie order comes from sub-cell positions the model never sees.
             order = torch.argsort(segments[:, 1], stable=True)
             order = order[torch.argsort(segments[order, 0], stable=True)]
