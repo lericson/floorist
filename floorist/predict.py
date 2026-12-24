@@ -44,7 +44,7 @@ def predict(model, cfg: Config, gridmap, segments=None, *, num_samples: int = 1,
             max_num_segments: int | None = None) -> list[np.ndarray]:
     """*num_samples* sampled sets of unseen wall segments for one occupancy
     grid. *segments* are the visible walls, computed from *gridmap* if None."""
-    from floorist.g2.sample import sample
+    from floorist.model.sample import sample
     device = next(model.parameters()).device
     if segments is None:
         segments = visible_segments(gridmap, cfg)

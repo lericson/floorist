@@ -9,8 +9,9 @@ from torch.nn.parameter import Parameter
 
 from floorist.config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
 from lisa.types import Batch, Loss, Modality
-from floorist.g2 import decoder
-from floorist.g2.embed import (NUM_CODE_TOKENS, TOK_STOP, FourierVertexTable, SegmentsEmbedding, StructuredVertexTable)
+from floorist.model import decoder
+from floorist.model.embed import FourierVertexTable, SegmentsEmbedding, StructuredVertexTable
+from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_STOP
 
 
 def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
@@ -51,7 +52,7 @@ class ViTEncoder(nn.Module):
                  num_layers=12, num_heads=12, hidden_dim=3072,
                  dropout=0.1, re_zero=True, device=None, dtype=None):
         super().__init__()
-        from floorist.g2 import vit
+        from floorist.model import vit
         emb = vit.PatchEmbedding(image_size, patch_size, channels, embed_dim)
         self.patch_embedding = emb
         self.encoder = vit.Transformer(num_layers, embed_dim, num_heads,

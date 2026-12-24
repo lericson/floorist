@@ -14,8 +14,7 @@ import pyarrow as pa
 import torch
 
 from floorist import config
-from floorist.g2.annotate_ms import (Grids, LocatedGrid, dedupe, order_segments,
-                                     recover_all, sort_vertices, split_along)
+from floorist.model.annotate_ms import (Grids, LocatedGrid, dedupe, order_segments, recover_all, sort_vertices, split_along)
 from floorist.predict import visible_segments
 
 out, num = sys.argv[1], int(sys.argv[2])

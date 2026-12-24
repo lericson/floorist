@@ -18,7 +18,7 @@ from lisa.simulate.lidar import LIDAR, lidar_scan
 from lisa.simulate.occupancy_grid import OccupancyGrid, render_gridmap
 from polylines import extend_segments, njit
 from lisa.types import ExampleItem
-from floorist.g2.loader import expand_dataset_spec
+from floorist.loader import expand_dataset_spec
 
 log = logging.getLogger(__name__)
 
@@ -381,7 +381,7 @@ def main():
 
     if args.only_test_set:
 
-        from floorist.g2.loader import split, exrefs_iter
+        from floorist.loader import split, exrefs_iter
         exrefs = exrefs_iter(dataset_spec,
                              modalities=cfg.model.modalities,
                              embedding_scale=cfg.dataset.embedding_scale)

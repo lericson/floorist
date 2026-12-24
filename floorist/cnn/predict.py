@@ -18,8 +18,8 @@ from tqdm import tqdm
 
 from floorist.config import CNNConfig, Config, parse_args
 from lisa.dataset import Dataset, sidecar_dir, write_sidecar
-from floorist.g2 import svg
-from floorist.g2.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
+from floorist import svg
+from floorist.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
 from lisa.annotate.marching_squares import march_stack
 from lisa.simulate.located_grid import LocatedGrid
 from lisa.simulate.occupancy_grid import OccupancyGrid

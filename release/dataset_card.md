@@ -62,7 +62,7 @@ code repository's `splits/` is the same as this one's.
 ## Baseline
 
 Pretrained [Floorist](https://huggingface.co/lericson/floorist) models on the
-full test set (`python -m floorist.g2.evaluate`):
+full test set (`python -m floorist.evaluate`):
 
 | Model | Loss (bits/token) | Accuracy (%) |
 |---|---|---|

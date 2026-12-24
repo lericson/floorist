@@ -7,10 +7,10 @@ import torch
 ort = pytest.importorskip('onnxruntime')
 pytest.importorskip('onnx')
 
-from floorist.g2.embed import TOK_START
+from floorist.model.tokenize import TOK_START
 from floorist.onnx_export import context_tokens, export
 from lisa.types import Batch, Example
-from test_decoder import random_contexts, tiny_model
+from .test_decoder import random_contexts, tiny_model
 
 
 @pytest.mark.parametrize('name, mask_memory', [('floorist', False), ('flooral', False), ('flooral', True)])

@@ -1,10 +1,11 @@
 """Vertex index flattening and segment quantization, sequencing and decoding.
-Formerly import-time self-tests in floorist.g2.embed."""
+Formerly import-time self-tests in floorist.model.embed."""
 
 import numpy as np
 import torch
 
-from floorist.g2.embed import SegmentsEmbedding, flatinds
+from floorist.model.embed import SegmentsEmbedding
+from floorist.model.tokenize import flatinds
 
 
 def test_flatinds():

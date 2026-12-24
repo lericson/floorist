@@ -1,6 +1,6 @@
-"""Batching helpers. Formerly import-time self-tests in floorist.g2.loader."""
+"""Batching helpers. Formerly import-time self-tests in floorist.loader."""
 
-from floorist.g2.loader import chunked, prefetch
+from floorist.loader import chunked, prefetch
 
 
 def test_chunked():

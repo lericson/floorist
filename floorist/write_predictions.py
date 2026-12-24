@@ -15,9 +15,9 @@ from tqdm import tqdm
 from floorist.config import Config, FlooristConfig, parse_args
 from lisa.dataset import Dataset, sidecar_dir, write_sidecar
 from lisa.types import MODALITY_FIELDS, Example
-from floorist.g2 import svg
-from floorist.g2.loader import expand_dataset_spec, exrefs_to_batches_iter, segments_within_range
-from floorist.g2.sample import sample
+from floorist import svg
+from floorist.loader import expand_dataset_spec, exrefs_to_batches_iter, segments_within_range
+from floorist.model.sample import sample
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ def main(args=None) -> None:
 
     log.info('model name: %s', model_name)
 
-    from floorist.g2.model import model_from_config
+    from floorist.model.model import model_from_config
     model = model_from_config(cfg.model, device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
     model.eval()

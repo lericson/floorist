@@ -11,10 +11,10 @@ import torch
 from torch import nn
 
 from floorist import config
-from floorist.g2.decoder import RZTXDecoderLayer
-from floorist.g2.embed import NUM_CODE_TOKENS, TOK_START
-from floorist.g2.model import model_from_config
-from floorist.g2.sample import sample
+from floorist.model.decoder import RZTXDecoderLayer
+from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_START
+from floorist.model.model import model_from_config
+from floorist.model.sample import sample
 from lisa.types import Batch
 
 TINY = [('model.embed_dim', 32),
@@ -127,13 +127,13 @@ def test_sampling_any_batch_size():
 # Set FLOORIST_PRETRAINED to the 2023 base_model/model.pt to run this; the test
 # plan is a dataset file made with make_dataset.sh from A0043004.
 PRETRAINED = Path(os.environ.get('FLOORIST_PRETRAINED', '/nonexistent'))
-TEST_PLAN = Path(__file__).parents[1] / 'ds/test1/A0043004_0510035341_A_40_1_103.arrow'
+TEST_PLAN = Path(__file__).parents[2] / 'ds/test1/A0043004_0510035341_A_40_1_103.arrow'
 
 
 @pytest.mark.skipif(not (PRETRAINED.exists() and TEST_PLAN.exists()), reason='pretrained model or test data missing')
 def test_pretrained_floorist_loss():
     "The pretrained Floorist's loss on 12 test examples, as computed by the original decoder"
-    from floorist.g2.loader import exrefs_iter, exrefs_to_batches_iter
+    from floorist.loader import exrefs_iter, exrefs_to_batches_iter
     cfg = config.load(overrides=[('global.model', 'floorist'), ('global.device', 'cpu')])
     assert isinstance(cfg.model, config.FlooristConfig)
     m = model_from_config(cfg.model, device='cpu', dtype=torch.float32)

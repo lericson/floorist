@@ -6,7 +6,7 @@ import torch
 pytest.importorskip('safetensors')
 
 from floorist import hub
-from test_decoder import random_contexts, random_tokens, tiny_model
+from .test_decoder import random_contexts, random_tokens, tiny_model
 
 
 @pytest.mark.parametrize('name', ['floorist', 'flooral'])

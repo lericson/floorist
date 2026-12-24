@@ -5,7 +5,7 @@ import torch
 from torch import optim
 
 from floorist import config
-from floorist.g2.main import load_checkpoint, lr_factor_fn
+from floorist.train import load_checkpoint, lr_factor_fn
 
 
 def scheduler_state(factor):

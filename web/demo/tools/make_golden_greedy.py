@@ -2,7 +2,7 @@
 
 Usage: make_golden_greedy.py MODEL_DIR OUT.json NUM_SAMPLES MAX_SEGMENTS [ARROW...]
 
-Same masks as floorist.g2.sample.sample, but argmax instead of multinomial."""
+Same masks as floorist.model.sample.sample, but argmax instead of multinomial."""
 
 import base64
 import json
@@ -12,7 +12,7 @@ import numpy as np
 import pyarrow as pa
 import torch
 
-from floorist.g2.embed import NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP
+from floorist.model.tokenize import NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP
 from floorist.hub import from_pretrained
 from floorist.predict import visible_segments
 from floorist.types import Batch, Example

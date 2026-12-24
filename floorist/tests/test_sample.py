@@ -1,9 +1,9 @@
-"""Nucleus (top-p) filtering. Formerly import-time asserts in floorist.g2.sample."""
+"""Nucleus (top-p) filtering. Formerly import-time asserts in floorist.model.sample."""
 
 import pytest
 import torch
 
-from floorist.g2.sample import top_p_logits
+from floorist.model.sample import top_p_logits
 
 inf = torch.inf
 

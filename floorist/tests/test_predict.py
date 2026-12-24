@@ -4,7 +4,7 @@ import numpy as np
 
 from lisa.simulate.occupancy_grid import OccupancyGrid
 from floorist.predict import predict, visible_segments
-from test_decoder import tiny_model
+from .test_decoder import tiny_model
 
 
 def room_grid(Q=121):

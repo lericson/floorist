@@ -20,10 +20,11 @@ from tqdm import tqdm
 
 from floorist.config import CNNConfig, FlooristConfig, parse_args
 from lisa.types import Batch, Example, Modality
-from floorist.g2 import svg, ts
-from floorist.g2.loader import batch_iters_from_config, expand_dataset_spec
-from floorist.g2.print_module_tree import print_module_tree
-from floorist.g2.sample import sample
+from floorist import svg
+from floorist import ts
+from floorist.loader import batch_iters_from_config, expand_dataset_spec
+from floorist.print_module_tree import print_module_tree
+from floorist.model.sample import sample
 
 log = logging.getLogger(__package__)
 
@@ -176,7 +177,7 @@ def main(args=None) -> None:
 
     target_modality: Modality
     if isinstance(cfg.model, FlooristConfig):
-        from floorist.g2.model import model_from_config
+        from floorist.model.model import model_from_config
         target_modality = 'target_segments'
         model = model_from_config(cfg.model, device=device, dtype=dtype)
     elif isinstance(cfg.model, CNNConfig):

@@ -7,7 +7,7 @@ from torch.nn import functional as F
 from torchvision.models._api import get_model, register_model
 
 from floorist.config import CNNConfig
-from floorist.g2 import model, vit
+from floorist.model import model, vit
 from lisa.types import Batch, Loss
 
 

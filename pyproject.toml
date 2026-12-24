@@ -41,7 +41,7 @@ Repository = "https://github.com/lericson/floorist"
 Paper = "https://lericson.se/papers/Ericson_2024_Floorist.pdf"
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "polylines", "lisa"]
+testpaths = ["polylines", "lisa", "floorist"]
 
 [tool.setuptools]
 py-modules = ["numpy_madvise"]

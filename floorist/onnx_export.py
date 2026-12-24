@@ -35,8 +35,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from floorist.g2 import decoder as decoder_mod
-from floorist.g2.embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP, SequenceEmbedding)
+from floorist.model import decoder as decoder_mod
+from floorist.model.embed import SequenceEmbedding
+from floorist.model.tokenize import NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP
 
 
 def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bool = False) -> torch.Tensor:

@@ -3,7 +3,7 @@
 import numpy as np
 import torch
 
-from floorist.g2.embed import NUM_CODE_TOKENS, VertexSequenceEncoder
+from floorist.model.tokenize import NUM_CODE_TOKENS, VertexSequenceEncoder
 
 
 def encoder(**kw):

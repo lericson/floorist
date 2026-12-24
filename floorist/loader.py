@@ -14,7 +14,7 @@ from floorist.config import Config
 from lisa.dataset import Dataset, expand_paths
 from polylines import njit
 from lisa.types import MODALITY_FIELDS, Batch, Example, Modality
-from floorist.g2.jitter import jitter
+from floorist.jitter import jitter
 
 log = logging.getLogger(__package__)
 

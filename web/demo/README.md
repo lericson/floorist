@@ -41,7 +41,7 @@ of in a Web Worker.
 - `js/visible.js`: `floorist.predict.visible_segments` in JavaScript: marching
   squares, `dedupe`, `split_along` and the distance ordering, including numpy's
   argsort, so the segments and their order are exactly Python's.
-- `js/model.js`: context tokens, the decoding loop of `floorist.g2.sample`
+- `js/model.js`: context tokens, the decoding loop of `floorist.model.sample`
   (top-p, temperature, the same token masks), and tokens back to segments.
 - `model/` (not in git): `encoder.onnx`, `decoder.onnx` and `config.json`
   from `python -m floorist.onnx_export`.
