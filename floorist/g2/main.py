@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import shlex
 import sys
 from contextlib import contextmanager
@@ -127,9 +128,21 @@ def lr_factor_fn(training):
         elif training.lr_schedule == 'cosine':
             progress = min(1.0, step/total)
             m = training.min_lr_ratio
-            return warmup*(m + (1 - m)*0.5*(1 + np.cos(np.pi*progress)))
+            # A Python float: the scheduler keeps it in its state, and
+            # torch.load(weights_only=True) refuses numpy scalars.
+            return warmup*(m + (1 - m)*0.5*(1 + math.cos(math.pi*progress)))
         raise ValueError(training.lr_schedule)
     return factor
+
+
+def load_checkpoint(filename, *, map_location=None) -> dict:
+    """A training checkpoint. Checkpoints saved before lr_factor_fn returned
+    Python floats hold numpy scalars in the scheduler state, which a weights-only
+    load accepts only when allowed explicitly."""
+    from numpy.core.multiarray import scalar  # numpy._core in numpy 2
+    numpy_scalars = [scalar, np.dtype, type(np.dtype(np.float64))]
+    with torch.serialization.safe_globals(numpy_scalars):
+        return torch.load(filename, map_location=map_location, weights_only=True)
 
 
 def main(args=None) -> None:
@@ -201,7 +214,7 @@ def main(args=None) -> None:
     if training.resume:
         log.info('resuming from %s and %s', training.model_filename, training.checkpoint_filename)
         model.load_state_dict(torch.load(training.model_filename, map_location=device), strict=True)
-        checkpoint = torch.load(training.checkpoint_filename, map_location=device)
+        checkpoint = load_checkpoint(training.checkpoint_filename, map_location=device)
         optimizer.load_state_dict(checkpoint['optimizer'])
         if 'scheduler' in checkpoint:
             scheduler.load_state_dict(checkpoint['scheduler'])
