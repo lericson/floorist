@@ -2,8 +2,8 @@ from typing import cast
 
 import numpy as np
 
-from ..polylines import rasterize_segs
-from ..polylines import njit
+from polylines import rasterize_segs
+from polylines import njit
 from .located_grid import LocatedGrid
 
 

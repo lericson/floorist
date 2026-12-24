@@ -1,5 +1,5 @@
 import numpy as np
-from ..polylines import njit
+from .basic import njit
 
 
 def segments_to_adjmat(segments):

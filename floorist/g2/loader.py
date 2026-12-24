@@ -13,7 +13,7 @@ import torch
 
 from ..config import Config
 from ..dataset import Dataset, expand_paths
-from ..polylines import njit
+from polylines import njit
 from ..types import MODALITY_FIELDS, Batch, Example, Modality
 from .jitter import jitter
 

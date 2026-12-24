@@ -3,7 +3,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from ..polylines import njit
+from polylines import njit
 
 
 log = logging.getLogger(__name__)

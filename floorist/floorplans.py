@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Tuple, cast
 import numpy as np
 from matplotlib.path import Path as MPath
 
-from .polylines import PathBuilder, polylines_to_path
+from polylines import PathBuilder, polylines_to_path
 
 log = logging.getLogger(__name__)
 

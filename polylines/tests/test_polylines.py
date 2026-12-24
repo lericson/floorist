@@ -1,15 +1,15 @@
 """Polyline geometry: subdivision, trimming, turn breaking, overlap merging,
 intersection splitting, outline containment and junction-free polylines.
-Formerly import-time self-tests in floorist.polylines and floorist.g2."""
+Formerly import-time self-tests."""
 
 import numpy as np
 
-from floorist.g2.polylines_graph import nonjunction_polylines
-from floorist.polylines.basic import split_segments, subdivide_segments
-from floorist.polylines.dedupe import _expand_exhaustive
-from floorist.polylines.intersect import _split_intersection_impl, unique_inplace
-from floorist.polylines.outline import points_inside
-from floorist.polylines.trim import break_turns, trim
+from polylines.graph import nonjunction_polylines
+from polylines.basic import split_segments, subdivide_segments
+from polylines.dedupe import _expand_exhaustive
+from polylines.intersect import _split_intersection_impl, unique_inplace
+from polylines.outline import points_inside
+from polylines.trim import break_turns, trim
 
 
 def array_eq(a, b):

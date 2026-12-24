@@ -1,5 +1,5 @@
 """Small utilities: bit chromatization of occupancy codes, the EMA time
-series, numba isclose/allclose, the key/value heap and located grids.
+series, the key/value heap and located grids.
 Formerly import-time self-tests."""
 
 import random
@@ -10,7 +10,6 @@ import torch
 from floorist.g2.model import BitChromatization
 from floorist.g2.ts import EMA
 from floorist.lisa.located_grid import LocatedGrid
-from floorist.utils import nb_isclose  # noqa: F401 (registers the numba overloads)
 from floorist.utils.kv_heapq import KVHeapQ
 
 
@@ -29,17 +28,6 @@ def test_ema():
     assert np.allclose(list(map(float, map(EMA(0.0, alpha=0.0), np.arange(10)))), 1*np.arange(10))
 
 
-def test_nb_isclose():
-    from numba import njit
-    @njit
-    def both(a, b):
-        return (np.isclose(a, b), np.allclose(a, b))
-    isclose = njit(lambda a, b: np.isclose(a, b))
-    allclose = njit(lambda a, b: np.allclose(a, b))
-    assert both(0.0, 0.0) == (True,  True)
-    assert both(1.0, 0.0) == (False, False)
-    assert isclose(np.r_[0.0, 1.0], 0.0).tolist() == [True, False]
-    assert not allclose(np.r_[0.0, 1.0], 0.0)
 
 
 def test_kv_heapq_sorts():

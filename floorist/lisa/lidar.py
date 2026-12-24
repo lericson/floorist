@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
-from ..polylines import njit, min_x_int
+from polylines import njit, min_x_int
 
 
 @njit('float64[:, :, ::1](float64, float64, float64[:, :, ::1], float64)')

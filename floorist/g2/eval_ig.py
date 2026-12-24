@@ -17,7 +17,7 @@ from ..config import Config, DatasetConfig, parse_args
 from ..dataset import Dataset, write_sidecar
 from ..lisa.lidar import LIDAR, lidar_scan
 from ..lisa.occupancy_grid import OccupancyGrid, render_gridmap
-from ..polylines import extend_segments, njit
+from polylines import extend_segments, njit
 from ..types import ExampleItem
 from .loader import expand_dataset_spec
 

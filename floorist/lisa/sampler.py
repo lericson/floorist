@@ -17,7 +17,7 @@ from scipy.spatial import KDTree
 from .. import floorplans, floorplans_kth
 from ..config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict
 from ..dataset import SUFFIX, Plan, Writer, schema_columns, select_nearest
-from ..polylines import dedupe, distance_lines_points, extend_segments, njit
+from polylines import dedupe, distance_lines_points, extend_segments, njit
 from ..utils.execute import default_max_workers, execute_ordered
 from .lidar import LIDAR, LIDARScan, lidar_scan
 from .occupancy_grid import OccupancyGrid, render_gridmap

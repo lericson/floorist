@@ -8,7 +8,7 @@ import numpy as np
 import torch
 
 from ..dataset import Dataset, expand_paths, write_sidecar
-from ..polylines import rasterize_segs
+from polylines import rasterize_segs
 from ..types import ExampleItem
 
 log = logging.getLogger(__package__)
@@ -110,7 +110,7 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
         plt.legend(handles=patches, handlelength=1, handleheight=1, handletextpad=0.5, loc='best')
 
     else:
-        from ..polylines import plot_path
+        from polylines import plot_path
         plt.imshow(im, cmap='gray', interpolation='nearest', extent=(-0.5, 0.5, -0.5, 0.5))
         plot_path(normalized_segments(item))
 

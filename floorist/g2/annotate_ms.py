@@ -14,7 +14,7 @@ from ..dataset import (ColumnSpec, Dataset, Plan, Writer, expand_paths,
                        from_arrow, nearest_segments, to_arrow)
 from ..lisa.located_grid import LocatedGrid
 from ..lisa.occupancy_grid import OccupancyGrid
-from ..polylines import dedupe, sort_vertices, split_along, unit_grid
+from polylines import dedupe, sort_vertices, split_along, unit_grid
 from ..types import MODALITY_FIELDS
 from ..utils import arguments_in_traceback, divisible
 from .marching_square import march

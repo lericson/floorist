@@ -20,7 +20,7 @@ and can be collapsed into one segment, dedupe() does this.
 
 import numpy as np
 
-from ..utils import nb_isclose
+from . import nb_isclose
 from .basic import njit, split_segments
 
 

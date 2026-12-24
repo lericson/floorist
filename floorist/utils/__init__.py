@@ -11,8 +11,6 @@ from .args_in_tb import arguments_in_traceback
 
 
 # Just needs to register overloads
-from . import nb_isclose
-del nb_isclose
 
 
 def implies(p, q):

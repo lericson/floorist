@@ -23,7 +23,7 @@ from ..g2.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
 from ..g2.marching_square import march_stack
 from ..lisa.located_grid import LocatedGrid
 from ..lisa.occupancy_grid import OccupancyGrid
-from ..polylines import dedupe
+from polylines import dedupe
 from ..types import MODALITY_FIELDS, Example, Modality
 
 log = logging.getLogger(__package__)

@@ -2,7 +2,7 @@ from warnings import warn
 
 import numpy as np
 
-from ..polylines import njit, rasterize_segs
+from polylines import njit, rasterize_segs
 from .distgrid import dilate2d
 from .located_grid import LocatedGrid
 

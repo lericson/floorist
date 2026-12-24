@@ -190,7 +190,7 @@ class SamplerConfig:
     max_num_paths: int = 0
 
     # Trace floor plan outlines along the walls instead of jumping across
-    # gaps (floorist.polylines.outline). The outlines decide which windows are
+    # gaps (polylines.outline). The outlines decide which windows are
     # exterior; interior windows are cut out of the walls (see-through, and
     # missing from the targets). False is how the paper's data and the
     # released test set were made, with a bug that disabled this; with True,
