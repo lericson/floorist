@@ -112,20 +112,6 @@ class DecoderConfig:
     dim_feedforward: int
     dropout:         float
 
-    # 'rztx': Floorist's ReZero layer. 'prenorm': a standard pre-norm layer
-    # with a zero-initialized gate per sublayer (floorist/g2/decoder.py).
-    layer:           str  = 'rztx'
-
-    # 2D rotary position embeddings in the decoder's attention, from the
-    # tokens' positions in the grid (prenorm only).
-    rope2d:          bool = False
-
-    def __post_init__(self):
-        if self.layer not in ('rztx', 'prenorm'):
-            raise ConfigError(f'unknown decoder layer {self.layer!r}')
-        if self.rope2d and self.layer != 'prenorm':
-            raise ConfigError('rope2d needs decoder.layer = "prenorm"')
-
 
 @_registry
 @section
@@ -155,39 +141,6 @@ class FlooristConfig(ModelConfig):
     # Clear the window bit of input gridmaps (the exp_3a ablation)
     mask_windows: bool = False
 
-    # How vertex tokens are embedded and projected to logits: 'table' (one
-    # learned row per vertex), 'structured' (a sum of learned row, column,
-    # radius and dicing phase embeddings, plus a per-vertex residual), or
-    # 'fourier' (a learned linear map of Fourier features of row, column,
-    # radius and dicing phase, plus a per-vertex residual).
-    vertex_embedding: str = 'table'
-
-    # For 'structured' and 'fourier': which parts make up a vertex row
-    # (row, col, radius, dice), and whether a per-vertex residual is added.
-    vertex_features: list[str] = field(default_factory=lambda: ['row', 'col', 'radius', 'dice'])
-    vertex_residual: bool = True
-
-    # Put each segment's endpoint nearer the robot first (ties by vertex
-    # index). The data's endpoints are mostly in lexicographic order, but the
-    # training jitter rotates and flips them without re-sorting, so to the
-    # model the order is one of 8 rules, and Floorist spends ~14 % of its loss
-    # on it. Nearer-first is applied after the jitter and is unchanged by it.
-    canonical_endpoints: bool = False
-
-    # Re-sort segments when tokenizing, by one rule for vertices: key =
-    # (squared radius, row-major index). Endpoints by key (implies
-    # canonical_endpoints), segments lexicographically by their endpoints'
-    # keys, so first endpoints come in nondecreasing key order. The data's
-    # distance order is computed before quantization: ~19 % of adjacent target
-    # pairs tie on the vertex grid, in an order the model cannot see.
-    canonical_order: bool = False
-
-    # Mask the context's STOP token and padding out of cross-attention.
-    # Floorist did not: they are zero vectors, so every query also attends to
-    # their many identical keys (the key bias), a sink whose weight grows with
-    # the number of empty context positions.
-    mask_memory: bool = False
-
     image_encoder: ImageEncoderConfig
     decoder:       DecoderConfig
 
@@ -195,24 +148,10 @@ class FlooristConfig(ModelConfig):
     image_shape:      tuple[int, int, int] | None = None
     vertex_grid_size: tuple[int, int] | None = None
     embedding_scale:  tuple[float, float] | None = None
-    dicing_factor:    int | None = None
 
     def __post_init__(self):
         if 'target_segments' not in self.modalities:
             raise ConfigError('modalities must include target_segments')
-        if self.vertex_embedding not in ('table', 'structured', 'fourier'):
-            raise ConfigError(f'unknown vertex_embedding {self.vertex_embedding!r}')
-        if (unknown := set(self.vertex_features) - {'row', 'col', 'radius', 'dice'}) or not self.vertex_features:
-            raise ConfigError(f'vertex_features must be a non-empty subset of row, col, radius, dice, not {self.vertex_features}')
-
-
-@_registered('flooral')
-@section
-class FlooralConfig(FlooristConfig):
-    """Floorist with architecture fixes: the decoder's feed-forward block gets
-    its own layer norm (Floorist reuses the cross-attention's norm2, leaving
-    norm3 unused). Floorist weights load, but compute something else unless
-    each layer's norm2 is copied into norm3."""
 
 
 @_registered('cnn')
@@ -253,6 +192,10 @@ class Config(BaseConfig):
     kinds = KINDS
     global_class = GlobalConfig
 
+    @classmethod
+    def prepare(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        return drop_legacy_keys(raw)
+
     global_:  GlobalConfig
     model:    ModelConfig
     dataset:  DatasetConfig
@@ -262,8 +205,7 @@ class Config(BaseConfig):
     def __post_init__(self):
         geometry = {'image_shape':      self.dataset.image_shape,
                     'vertex_grid_size': self.dataset.vertex_grid_size,
-                    'embedding_scale':  self.dataset.embedding_scale,
-                    'dicing_factor':    self.dataset.dicing_factor}
+                    'embedding_scale':  self.dataset.embedding_scale}
         changes = {}
         for name, value in geometry.items():
             if not hasattr(self.model, name):
@@ -275,6 +217,39 @@ class Config(BaseConfig):
                                   f'with datasets.{self.global_.dataset}, which gives {_plain(value)}')
         if changes:
             object.__setattr__(self, 'model', dataclasses.replace(self.model, **changes))
+
+
+# Options that floorist models had before Flooral became its own package, with
+# the values that mean Floorist. Configs written then (run config.toml files, the
+# Hub model's config.json) still have them; with these values they are dropped,
+# any other value needs flooral or the code at the pre_restructure tag.
+LEGACY_MODEL_KEYS = {'vertex_embedding': 'table', 'vertex_features': None, 'vertex_residual': None,
+                     'canonical_endpoints': False, 'canonical_order': False, 'mask_memory': False,
+                     'dicing_factor': None}
+LEGACY_DECODER_KEYS = {'layer': 'rztx', 'rope2d': False}
+
+
+def drop_legacy_keys(raw: dict[str, Any]) -> dict[str, Any]:
+    "*raw* without LEGACY_MODEL_KEYS and LEGACY_DECODER_KEYS in floorist model sections"
+    def drop(table: dict[str, Any], keys: dict[str, Any], where: str) -> dict[str, Any]:
+        table = dict(table)
+        for key, floorist_value in keys.items():
+            if key in table:
+                if floorist_value is not None and table[key] != floorist_value:
+                    raise ConfigError(f'{where}.{key} = {table[key]!r} is not Floorist; this is a '
+                                      f'flooral model (python -m flooral...), or needs the code '
+                                      f'at the pre_restructure tag')
+                del table[key]
+        return table
+
+    models = {}
+    for name, section_ in raw.get('models', {}).items():
+        if isinstance(section_, dict) and section_.get('type', 'floorist') == 'floorist':
+            section_ = drop(section_, LEGACY_MODEL_KEYS, f'models.{name}')
+            if isinstance(section_.get('decoder'), dict):
+                section_['decoder'] = drop(section_['decoder'], LEGACY_DECODER_KEYS, f'models.{name}.decoder')
+        models[name] = section_
+    return {**raw, 'models': models} if 'models' in raw else raw
 
 
 def load(path: str | Path | None = None, overrides: Iterable[tuple[str, Any]] = ()) -> Config:

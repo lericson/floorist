@@ -74,61 +74,6 @@ shared_segment_embedding = true
 base = "floorist"
 mask_windows = true
 
-# Floorist with architecture fixes (see FlooralConfig), canonical endpoints,
-# Fourier vertex embeddings and a pre-norm decoder (floorist/g2/decoder.py).
-[models.flooral]
-base = "floorist"
-type = "flooral"
-canonical_endpoints = true
-vertex_embedding = "fourier"
-mask_memory = true
-
-[models.flooral.decoder]
-layer = "prenorm"
-
-# Flooral with Floorist's own decoder layer and vertex table, which is what
-# floorist.g2.to_flooral converts Floorist weights to (trained without the
-# memory mask).
-[models.flooral_rztx]
-base = "flooral"
-vertex_embedding = "table"
-mask_memory = false
-
-[models.flooral_rztx.decoder]
-layer = "rztx"
-
-# A/B 1 (runs/ab) arms used the rztx decoder; these keep the prenorm one.
-[models.flooral_vtable]
-base = "flooral"
-vertex_embedding = "table"
-
-[models.flooral_vstruct]
-base = "flooral"
-vertex_embedding = "structured"
-
-# A/B 2 (runs/ab2): flooral itself is the baseline.
-[models.flooral_rope]
-base = "flooral"
-
-[models.flooral_rope.decoder]
-rope2d = true
-
-[models.flooral_nores]
-base = "flooral"
-vertex_residual = false
-
-[models.flooral_noradius]
-base = "flooral"
-vertex_features = ["row", "col", "dice"]
-
-# Control for A/B 2: Floorist's decoder layer with Fourier embeddings, to
-# separate the decoder change from gradient clipping.
-[models.flooral_vfourier_rztx]
-base = "flooral"
-
-[models.flooral_vfourier_rztx.decoder]
-layer = "rztx"
-
 [models.floorist_nogrid]
 base = "floorist"
 modalities = ["context_segments", "target_segments"]

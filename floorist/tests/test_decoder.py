@@ -26,7 +26,7 @@ TINY = [('model.embed_dim', 32),
         ('model.decoder.nhead', 4),
         ('model.decoder.dim_feedforward', 64)]
 
-MODELS = ['floorist', 'flooral_rztx', 'flooral', 'flooral_rope']
+MODELS = ['floorist', 'floorist_shared', 'floorist_nowindow']
 
 
 def tiny_model(name, seed=0):
@@ -37,7 +37,7 @@ def tiny_model(name, seed=0):
     # Zero-initialized gates would make every layer the identity.
     with torch.no_grad():
         for name, p in m.named_parameters():
-            if name.endswith(('resweight', 'gates', 'alpha')):
+            if name.endswith(('resweight', 'alpha')):
                 p.uniform_(0.5, 1.0)
     return m.eval(), cfg
 
@@ -83,16 +83,14 @@ def rztx_reference(layer: RZTXDecoderLayer, x, memory, causal):
     x = x + layer.self_attn(x, x, x, attn_mask=causal, need_weights=False)[0]*r
     x = layer.norm2(x)
     x = x + layer.multihead_attn(x, memory, memory, need_weights=False)[0]*r
-    x = layer.norm3(x) if layer.ff_norm3 else layer.norm2(x)
+    x = layer.norm2(x)
     x = x + layer.linear2(layer.activation(layer.linear1(x)))*r
     return x
 
 
-@pytest.mark.parametrize('ff_norm3', [False, True])
-def test_rztx_layer_matches_multihead_attention(ff_norm3):
+def test_rztx_layer_matches_multihead_attention():
     torch.manual_seed(0)
-    layer = RZTXDecoderLayer(d_model=32, nhead=4, dim_feedforward=64, activation='gelu',
-                             ff_norm3=ff_norm3).eval()
+    layer = RZTXDecoderLayer(d_model=32, nhead=4, dim_feedforward=64, activation='gelu').eval()
     assert isinstance(layer.resweight, nn.Parameter)
     with torch.no_grad():
         layer.resweight.fill_(0.7)
@@ -147,36 +145,3 @@ def test_pretrained_floorist_loss():
         losses = [float(m.loss(b).nll) for b in batches]
     assert np.mean(losses) == pytest.approx(1.14517, abs=2e-5)
 
-
-@pytest.mark.parametrize('name', ['flooral', 'flooral_vfourier_rztx'])
-def test_memory_mask_drops_padding(name):
-    "With mask_memory, the logits are those of a memory without the STOP token and padding"
-    m, cfg = tiny_model(name)
-    assert m.mask_memory
-    contexts = random_contexts(cfg, 1)
-    seqs = random_tokens(m, 1, 9)
-    with torch.no_grad():
-        emb, pos, pad = m.encode_contexts(contexts)
-        assert pad is not None and pad.any() and not pad.all()
-        masked = m.logits((emb, pos, pad), list(seqs))
-        trimmed = m.logits((emb[:, ~pad[0]], None, None), list(seqs))
-    assert torch.allclose(masked, trimmed, atol=1e-5)
-
-
-def test_floorist_has_no_memory_mask():
-    m, cfg = tiny_model('floorist')
-    assert not m.mask_memory and m.encode_contexts(random_contexts(cfg, 1))[2] is None
-
-
-def test_memory_mask_keeps_start_vertices_and_stop():
-    "With mask_memory, the visible context is START, 2N vertices and STOP, which tells N"
-    m, cfg = tiny_model('flooral')
-    num_image = None
-    for n in (0, 3):
-        contexts = random_contexts(cfg, 1, num_segments=n)
-        with torch.no_grad():
-            emb, _, pad = m.encode_contexts(contexts)
-            num_image = num_image or int(emb.shape[1] - m.context_segemb.max_num_tokens)
-            assert int((~pad[0, num_image:]).sum()) == 1 + 2*n + 1
-            stop = emb[0, num_image + 1 + 2*n]
-            assert stop.abs().sum() > 0

@@ -39,12 +39,10 @@ class VertexSequenceEncoder(nn.Module):
     scale:            torch.Tensor
     vertex_grid_size: torch.Tensor
 
-    def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False, canonical_order=False):
+    def __init__(self, scale, vertex_grid_size):
         super().__init__()
         self.register_buffer('scale', torch.as_tensor(scale), persistent=False)
         self.register_buffer('vertex_grid_size', torch.as_tensor(np.array(vertex_grid_size)), persistent=False)
-        self.canonical_endpoints = canonical_endpoints
-        self.canonical_order = canonical_order
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
 
     def quantize(self, segments):
@@ -64,32 +62,9 @@ class VertexSequenceEncoder(nn.Module):
         assert num_verts_seg == NUM_VERTICES_PER_SEGMENT
         assert num_coords_vert == NUM_COORDS_PER_VERTEX
 
-        # Squared distance of each vertex from the grid center, exact in
-        # integers (doubled coordinates).
-        r2 = ((2*segments - (self.vertex_grid_size - 1))**2).sum(dim=-1)
-
-        # Lose a dimension
+        # Lose a dimension. Segments and their endpoints stay in the order
+        # given: the data's, by distance from the robot.
         segments = flatinds(segments, self.vertex_grid_size)
-
-        # Vertex key: radius first, then the row-major index i*W + j, which
-        # orders (i, j) lexicographically. One integer, exact in int64.
-        key = r2*int(torch.prod(self.vertex_grid_size)) + segments
-
-        if self.canonical_endpoints or self.canonical_order:
-            # Endpoint with the smaller key first, so the sequence is a function
-            # of the set of segments.
-            swap = key[:, 1] < key[:, 0]
-            segments = torch.where(swap[:, None], segments.flip(-1), segments)
-            key = torch.where(swap[:, None], key.flip(-1), key)
-
-        if self.canonical_order and len(segments):
-            # Segments lexicographically by their endpoints' keys, in this
-            # (possibly jittered) frame: the first endpoints then come in
-            # nondecreasing key order. The data's distance order is computed
-            # before quantization, so its ties are in an order the model cannot see.
-            order = torch.argsort(key[:, 1], stable=True)
-            order = order[torch.argsort(key[order, 0], stable=True)]
-            segments = segments[order]
 
         tokens       = torch.empty(2 + len(segments)*num_verts_seg,
                                    device=segments.device,
@@ -102,9 +77,6 @@ class VertexSequenceEncoder(nn.Module):
 
     def sequences(self, segments_list):
         "Same as [self(segs) for segs in segments_list], quantizing all at once"
-        if self.canonical_order:
-            # The order is per set of segments.
-            return [self(segs) for segs in segments_list]
         counts = [len(segs) for segs in segments_list]
         tokens = self(torch.cat(list(segments_list)))[1:-1]
         start  = tokens.new_tensor([TOK_START])

@@ -5,13 +5,12 @@ from typing import Callable, Container, TypeAlias, Mapping, Any
 import numpy as np
 import torch
 from torch import nn
-from torch.nn.parameter import Parameter
 
-from floorist.config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
+from floorist.config import DecoderConfig, FlooristConfig, ViTConfig
 from lisa.types import Batch, Loss, Modality
 from floorist.model import decoder
-from floorist.model.embed import FourierVertexTable, SegmentsEmbedding, StructuredVertexTable
-from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_STOP
+from floorist.model.embed import SegmentsEmbedding
+from floorist.model.tokenize import NUM_CODE_TOKENS
 
 
 def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
@@ -100,16 +99,13 @@ def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
     return nn.Sequential(*layers)
 
 
-def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero, ff_norm3=False,
+def decoder_from_config(cfg: DecoderConfig, *, embed_dim, re_zero,
                         device=None, dtype=None) -> decoder.Decoder:
 
     kw = dict(d_model=embed_dim, nhead=cfg.nhead, dim_feedforward=cfg.dim_feedforward,
               dropout=cfg.dropout, activation=cfg.activation, re_zero=re_zero,
               device=device, dtype=dtype)
-    if cfg.layer == 'prenorm':
-        layer_fn = lambda: decoder.DecoderLayer(**kw)
-    else:
-        layer_fn = lambda: decoder.RZTXDecoderLayer(**kw, ff_norm3=ff_norm3)
+    layer_fn = lambda: decoder.RZTXDecoderLayer(**kw)
     norm = nn.LayerNorm(embed_dim, eps=1e-5, device=device, dtype=dtype)
     return decoder.Decoder(layer_fn, cfg.num_layers, norm)
 
@@ -121,7 +117,6 @@ class AutoRegressiveModel(nn.Module):
 
     image_encoder:  TensorTransform | None
     mask:           torch.Tensor
-    image_pos:      torch.Tensor
     context_segemb: SegmentsEmbedding
     target_segemb:  SegmentsEmbedding
     decoder:        decoder.Decoder
@@ -136,10 +131,8 @@ class AutoRegressiveModel(nn.Module):
                  target_segemb:  SegmentsEmbedding,
                  decoder:        decoder.Decoder,
                  proj:           nn.Module | None = None,
-                 image_pos:      torch.Tensor | None = None,
                  batch_first:    bool = True,
                  sliced_tensors: bool = True,
-                 mask_memory:    bool = False,
                  modalities:     Container[Modality] = {'context_segments', 'context_gridmap', 'target_segments'}) -> None:
 
         super().__init__()
@@ -156,11 +149,6 @@ class AutoRegressiveModel(nn.Module):
         self.vocab_size        = target_segemb.vocab_size
         self.decoder           = decoder
         self.proj              = proj if proj is not None else nn.Linear(self.embed_dim, self.vocab_size)
-        # With image_pos (positions of the image tokens), tokens get 2D
-        # positions for the decoder's rotary embeddings.
-        self.rope2d            = image_pos is not None
-        self.register_buffer('image_pos', image_pos, persistent=False)
-        self.mask_memory       = mask_memory
         self.batch_first       = batch_first
         self.sliced_tensors    = sliced_tensors
         self.modalities        = modalities
@@ -173,62 +161,36 @@ class AutoRegressiveModel(nn.Module):
                                 self.max_num_tokens)
         self.register_buffer('mask', I < J, persistent=False)
 
-    def token_pos(self, tokens: torch.Tensor) -> torch.Tensor:
-        "2D positions (..., 2) of tokens (...) in grid cells around the robot; code tokens are at the robot"
-        h, w = map(int, self.target_segemb.vertex_grid_size)
-        v = (tokens - NUM_CODE_TOKENS).clamp(min=0)
-        pos = torch.stack((v // w - (h - 1)/2, v % w - (w - 1)/2), dim=-1).float()
-        return torch.where((NUM_CODE_TOKENS <= tokens)[..., None], pos, 0.0)
+    def encode_contexts(self, contexts) -> torch.Tensor:
+        "Memory tokens: image tokens, then the context segment sequence"
 
-    def encode_contexts(self, contexts) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
-        """Memory tokens, with rope2d their positions, and with mask_memory the
-        key padding mask (True where a memory position is padding)"""
-
-        if isinstance(contexts, tuple):
-            return contexts
         if isinstance(contexts, torch.Tensor):
-            return contexts, None, None
+            return contexts
 
         if contexts.sequence is None:
             # The context sequence keeps its START and STOP tokens. In the
             # memory, START becomes a learned embedding, and STOP and the
-            # padding up to max_num_tokens become zero vectors. Without
-            # mask_memory, cross-attention attends to those zeros as
+            # padding up to max_num_tokens become zero vectors. Cross-attention
+            # has no key padding mask, so the model attends to those zeros as
             # max_num_tokens - 1 - 2*num_segments identical keys (the key and
-            # value biases); Floorist's trained weights depend on that. With
-            # mask_memory, STOP is embedded (with the number of segments) and
-            # only the padding after it is masked.
+            # value biases); the trained weights depend on that.
             contexts.sequence = self.context_segemb.sequences(contexts.segments)
 
-        tokens, pos, pad = [], [], []
+        tokens = []
 
         if 'context_gridmap' in self.modalities:
             assert self.image_encoder is not None
             tokens.append(self.image_encoder(torch.stack(contexts.image)))
-            if self.rope2d:
-                pos.append(self.image_pos.expand(len(tokens[-1]), -1, -1))
-            pad.append(torch.zeros(tokens[-1].shape[:2], dtype=torch.bool, device=tokens[-1].device))
 
         if 'context_segments' in self.modalities:
-            tokens.append(self.context_segemb.forward_batch(contexts.sequence, embed_stop=self.mask_memory))
-            if self.rope2d or self.mask_memory:
-                seqs = nn.utils.rnn.pad_sequence(list(contexts.sequence), batch_first=True,
-                                                 padding_value=TOK_STOP)
-                seqs = nn.functional.pad(seqs, (0, tokens[-1].shape[-2] - seqs.shape[-1]), value=TOK_STOP)
-                if self.rope2d:
-                    pos.append(self.token_pos(seqs))
-                # START, the vertices and the first STOP (embedded with the
-                # number of segments) are real; everything after it is padding.
-                pad.append(1 < torch.cumsum(seqs == TOK_STOP, dim=-1))
+            tokens.append(self.context_segemb.forward_batch(contexts.sequence))
 
         # Concatenate along sequence dimension.
-        return (torch.concat(tokens, dim=-2),
-                torch.concat(pos, dim=-2) if pos else None,
-                torch.concat(pad, dim=-1) if self.mask_memory else None)
+        return torch.concat(tokens, dim=-2)
 
     def encode(self, contexts, seqs, *, start_at=None):
 
-        ctx_emb, ctx_pos, ctx_pad = self.encode_contexts(contexts)
+        ctx_emb = self.encode_contexts(contexts)
 
         # A decoder with a cache can only continue from what it holds.
         if start_at is not None and hasattr(self.decoder, 'cached_len'):
@@ -257,27 +219,16 @@ class AutoRegressiveModel(nn.Module):
 
         mask = self.mask[:new_seq_len, :new_seq_len]
 
-
-        kw: dict[str, Any] = {}
-        if self.rope2d:
-            tokens = seqs if isinstance(seqs, torch.Tensor) else \
-                nn.utils.rnn.pad_sequence(list(seqs), batch_first=True, padding_value=TOK_STOP)
-            tokens = nn.functional.pad(tokens, (0, max(0, new_seq_len - tokens.shape[-1])), value=TOK_STOP)
-            kw = dict(pos=self.token_pos(tokens[:, :new_seq_len]), mem_pos=ctx_pos)
-
         if start_at is not None:
             seqs_emb = seqs_emb[..., start_at:, :]
             mask     =     mask[..., start_at:, :]
-            if 'pos' in kw:
-                kw['pos'] = kw['pos'][..., start_at:, :]
 
         if not self.batch_first:
             ctx_emb  = ctx_emb.transpose(0, 1)
             seqs_emb = seqs_emb.transpose(0, 1)
 
         encoding = self.decoder(seqs_emb, ctx_emb, start_at=start_at,
-                                tgt_mask=mask, tgt_key_padding_mask=mask_pad,
-                                memory_key_padding_mask=ctx_pad, **kw)
+                                tgt_mask=mask, tgt_key_padding_mask=mask_pad)
 
         if not self.batch_first:
             encoding = encoding.transpose(0, 1)
@@ -347,44 +298,6 @@ class AutoRegressiveModel(nn.Module):
         return super().load_state_dict(state_dict, strict=strict, assign=assign)
 
 
-class VertexProjection(nn.Module):
-    "Like nn.Linear to token logits, but with vertex rows from a StructuredVertexTable"
-
-    def __init__(self, embed_dim, vertex_table):
-        super().__init__()
-        bound = 1/np.sqrt(embed_dim)  # As nn.Linear initializes
-        self.code_weight  = Parameter(torch.empty((NUM_CODE_TOKENS, embed_dim)).uniform_(-bound, bound))
-        self.vertex_table = vertex_table
-        self.bias         = Parameter(torch.empty((NUM_CODE_TOKENS + vertex_table.num_vertices,)).uniform_(-bound, bound))
-
-    def forward(self, x):
-        weight = torch.concat((self.code_weight, self.vertex_table()), dim=0)
-        return nn.functional.linear(x, weight, self.bias)
-
-
-def _vertex_table(cfg: FlooristConfig, *, std):
-    cls = FourierVertexTable if cfg.vertex_embedding == 'fourier' else StructuredVertexTable
-    return cls(cfg.vertex_grid_size, cfg.dicing_factor, cfg.embed_dim, std=std,
-               residual=cfg.vertex_residual, features=tuple(cfg.vertex_features))
-
-
-def image_positions(cfg: FlooristConfig) -> torch.Tensor:
-    """Positions of the ViT's patch tokens: patch centres in grid cells around
-    the robot, in the frame of token_pos (vertex (a, b) is on pixel (Q-1-b, a))."""
-    if not isinstance(cfg.image_encoder, ViTConfig):
-        raise ValueError('rope2d needs the ViT image encoder')
-    assert cfg.image_shape is not None
-    h, w, _ = cfg.image_shape
-    p = cfg.image_encoder.patch_size
-    rows, cols = torch.meshgrid(torch.arange(h // p), torch.arange(w // p), indexing='ij')
-    i, j = rows*p + (p - 1)/2, cols*p + (p - 1)/2
-    return torch.stack((j - (w - 1)/2, (h - 1)/2 - i), dim=-1).reshape(-1, 2).float()
-
-
-def _xavier_std(fan_in, fan_out):
-    return np.sqrt(2/(fan_in + fan_out))
-
-
 def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=None):
 
     assert cfg.vertex_grid_size is not None and cfg.embedding_scale is not None
@@ -392,19 +305,10 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
     vertex_grid_size = np.broadcast_to(cfg.vertex_grid_size, (2,))
     embedding_scale  = np.broadcast_to(cfg.embedding_scale,  (2,))
 
-    vocab_size = NUM_CODE_TOKENS + int(np.prod(vertex_grid_size))
-    std = _xavier_std(cfg.embed_dim, vocab_size)  # As the plain table's init
-    vertex_table = None
-    if cfg.vertex_embedding in ('structured', 'fourier'):
-        vertex_table = _vertex_table(cfg, std=std)
-
     segemb = SegmentsEmbedding(torch.tensor(embedding_scale, dtype=dtype, device=device),
                                vertex_grid_size=vertex_grid_size,
                                max_num_segments=cfg.max_num_segments_embed,
-                               embed_dim=cfg.embed_dim,
-                               vertex_table=vertex_table,
-                               canonical_endpoints=cfg.canonical_endpoints,
-                               canonical_order=cfg.canonical_order)
+                               embed_dim=cfg.embed_dim)
 
     return segemb
 
@@ -412,9 +316,6 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
 def proj_from_config(cfg: FlooristConfig) -> nn.Module:
     assert cfg.vertex_grid_size is not None
     vocab_size = NUM_CODE_TOKENS + int(np.prod(cfg.vertex_grid_size))
-    std = 1/np.sqrt(3*cfg.embed_dim)  # As nn.Linear's uniform init
-    if cfg.vertex_embedding in ('structured', 'fourier'):
-        return VertexProjection(cfg.embed_dim, _vertex_table(cfg, std=std))
     return nn.Linear(cfg.embed_dim, vocab_size)
 
 
@@ -431,7 +332,6 @@ def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> AutoRe
     transformer   = decoder_from_config(cfg.decoder,
                                         embed_dim=cfg.embed_dim,
                                         re_zero=cfg.re_zero,
-                                        ff_norm3=isinstance(cfg, FlooralConfig),
                                         device=device)
     transformer   = transformer.to(dtype=dtype, device=device)
 
@@ -446,9 +346,7 @@ def model_from_config(cfg: FlooristConfig, *, device=None, dtype=None) -> AutoRe
                                 target_segemb=target_segemb,
                                 decoder=transformer,
                                 proj=proj_from_config(cfg),
-                                image_pos=image_positions(cfg) if cfg.decoder.rope2d else None,
                                 sliced_tensors=cfg.sliced_tensors,
-                                mask_memory=cfg.mask_memory,
                                 modalities=set(cfg.modalities))
 
     model = model.to(device=device, dtype=dtype)

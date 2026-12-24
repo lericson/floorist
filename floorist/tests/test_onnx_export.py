@@ -13,11 +13,9 @@ from lisa.types import Batch, Example
 from .test_decoder import random_contexts, tiny_model
 
 
-@pytest.mark.parametrize('name, mask_memory', [('floorist', False), ('flooral', False), ('flooral', True)])
 @pytest.mark.parametrize('dtype', ['fp32', 'int8'])
-def test_export_matches_torch(tmp_path, name, mask_memory, dtype):
-    m, cfg = tiny_model(name)
-    m.mask_memory = mask_memory
+def test_export_matches_torch(tmp_path, dtype):
+    m, cfg = tiny_model('floorist')
     export(m, cfg, tmp_path, dtype=dtype)
     contexts = random_contexts(cfg, 1)
     image, segments = contexts.image[0], contexts.segments[0]
@@ -40,8 +38,6 @@ def test_export_matches_torch(tmp_path, name, mask_memory, dtype):
         feeds = {'token': np.array([[tok]], np.int64), 'position': np.array([pos], np.int64)}
         feeds.update({f'past_{kv}_{l}': past[2*l + j] for l in range(L) for j, kv in enumerate('kv')})
         feeds.update({f'cross_{kv}_{l}': cross[2*l + j] for l in range(L) for j, kv in enumerate('kv')})
-        if mask_memory:
-            feeds['memory_bias'] = cross[2*L]
         logits, *past = (np.asarray(a) for a in dec.run(None, feeds))
         got.append(logits[0] - np.logaddexp.reduce(logits[0].astype(np.float64)))
     tol = 1e-4 if dtype == 'fp32' else 5e-2

@@ -40,7 +40,7 @@ from floorist.model.embed import SequenceEmbedding
 from floorist.model.tokenize import NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP
 
 
-def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bool = False) -> torch.Tensor:
+def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor) -> torch.Tensor:
     "As SequenceEmbedding.forward_batch for (B, T) tokens with a STOP, without its checks"
     T = tokens.shape[-1]
     lens = (tokens == TOK_STOP).int().argmax(dim=-1)
@@ -53,20 +53,12 @@ def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bo
     x = emb.token_embed(tokens)
     x = torch.where(is_vert[..., None], x + emb.vert_coord_embed_weight[vert_idx], x)
     x = torch.where(is_vert[..., None], x + emb.seg_num_embed_weight[seg_idx], x)
-    if embed_stop:
-        at_stop = pos == lens[:, None]
-        x = torch.where(at_stop[..., None], x + emb.seg_num_embed_weight[seg_idx], x)
-        valid = valid | at_stop
     return torch.where(valid[..., None], x, 0.0)
 
 
-def cross_kv(layer: decoder_mod.DecoderLayer | decoder_mod.RZTXDecoderLayer,
-             memory: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    if isinstance(layer, decoder_mod.RZTXDecoderLayer):
-        return (decoder_mod.mha_heads(layer.multihead_attn, memory, 1),
-                decoder_mod.mha_heads(layer.multihead_attn, memory, 2))
-    return (layer.cross_attn.heads(memory, layer.cross_attn.k),
-            layer.cross_attn.heads(memory, layer.cross_attn.v))
+def cross_kv(layer: decoder_mod.RZTXDecoderLayer, memory: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return (decoder_mod.mha_heads(layer.multihead_attn, memory, 1),
+            decoder_mod.mha_heads(layer.multihead_attn, memory, 2))
 
 
 def bit_planes(chroma, gridmap: torch.Tensor) -> torch.Tensor:
@@ -87,17 +79,8 @@ class Encoder(nn.Module):
         m = self.model
         chroma, vit = m.image_encoder
         image = vit(bit_planes(chroma, gridmap))
-        memory = torch.concat((image, embed_tokens(m.context_segemb.embed, context_tokens,
-                                                   embed_stop=m.mask_memory)), dim=-2)
-        cross = tuple(t for layer in m.decoder.layers for t in cross_kv(layer, memory))
-        if not m.mask_memory:
-            return cross
-        # With mask_memory, an additive mask (1, 1, 1, M) for cross-attention:
-        # 0 for the image tokens, START, the vertices and the first STOP, -inf after it.
-        pad = torch.concat((torch.zeros(image.shape[:2], dtype=torch.bool, device=image.device),
-                            1 < torch.cumsum((context_tokens == TOK_STOP).long(), dim=-1)), dim=-1)
-        memory_bias = torch.zeros(pad.shape).masked_fill(pad, float('-inf'))[:, None, None, :]
-        return (*cross, memory_bias)
+        memory = torch.concat((image, embed_tokens(m.context_segemb.embed, context_tokens)), dim=-2)
+        return tuple(t for layer in m.decoder.layers for t in cross_kv(layer, memory))
 
 
 class DecoderStep(nn.Module):
@@ -109,8 +92,7 @@ class DecoderStep(nn.Module):
         m = self.model
         emb = m.target_segemb.embed
         L = len(m.decoder.layers)
-        past, cross = caches[:2*L], caches[2*L:4*L]
-        memory_bias = caches[4*L] if m.mask_memory else None
+        past, cross = caches[:2*L], caches[2*L:]
         p = position[:, None]                                       # (1, 1)
         vert_idx = (p - 1).clamp(min=0) % NUM_VERTICES_PER_SEGMENT
         seg_idx = (p - 1).clamp(min=0) // NUM_VERTICES_PER_SEGMENT
@@ -122,7 +104,7 @@ class DecoderStep(nn.Module):
         presents = []
         for i, layer in enumerate(m.decoder.layers):
             cache = {'k': past[2*i], 'v': past[2*i + 1], 'mk': cross[2*i], 'mv': cross[2*i + 1]}
-            x = layer(x, None, mask=None, mem_mask=memory_bias, cache=cache)
+            x = layer(x, None, mask=None, cache=cache)
             presents += [cache['k'], cache['v']]
         logits = m.proj(m.decoder.norm(x))[:, -1]
         return (logits, *presents)
@@ -141,8 +123,6 @@ def context_tokens(model, segments: np.ndarray) -> np.ndarray:
 def export(model, cfg, out_dir: Path, *, dtype: str = 'fp32', opset: int = 17) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     model = model.cpu().float().eval()
-    if getattr(model, 'rope2d', False):
-        raise ValueError('rope2d models are not supported')
     L = len(model.decoder.layers)
     Q = cfg.dataset.Q
     T = model.max_num_tokens
@@ -155,9 +135,7 @@ def export(model, cfg, out_dir: Path, *, dtype: str = 'fp32', opset: int = 17) -
     enc = Encoder(model).eval()
     with torch.no_grad():
         cross = enc(gridmap, ctx)
-    # With mask_memory, the encoder's last output memory_bias is the decoder's last input.
-    cross_names = [f'cross_{kv}_{i}' for i in range(L) for kv in 'kv'] + \
-                  (['memory_bias'] if model.mask_memory else [])
+    cross_names = [f'cross_{kv}_{i}' for i in range(L) for kv in 'kv']
     torch.onnx.export(enc, (gridmap, ctx), str(out_dir / 'encoder.onnx'), dynamo=False,
                       input_names=['gridmap', 'context_tokens'], output_names=cross_names,
                       opset_version=opset, do_constant_folding=True)
@@ -243,12 +221,9 @@ def demo_config(model, cfg) -> dict:
                   'num_layers': L, 'max_num_tokens': model.max_num_tokens,
                   'max_num_segments': model.max_num_segments,
                   'max_num_context_segments': model.context_segemb.max_num_segments,
-                  # The encoder outputs memory_bias, which the decoder takes as input.
-                  'mask_memory': bool(model.mask_memory),
                   'vocab_size': model.vocab_size, 'tok_stop': TOK_STOP, 'tok_start': TOK_START,
                   'num_code_tokens': NUM_CODE_TOKENS,
                   'mask_windows': bool(getattr(cfg.model, 'mask_windows', False)),
-                  'canonical_endpoints': bool(getattr(cfg.model, 'canonical_endpoints', False)),
                   # The lines visible segments are diced along (demo/js/visible.js).
                   'dice_grid': Grids.from_dataset(cfg.dataset).dice_grid.tolist()},
     }

@@ -237,6 +237,11 @@ class BaseConfig:
 
     global_: Any
 
+    @classmethod
+    def prepare(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        "The raw tables to resolve; subclasses can adjust them (e.g. drop legacy keys)"
+        return raw
+
     @property
     def device(self):
         import torch
@@ -297,6 +302,7 @@ def load(path: str | Path | None = None, overrides: Iterable[tuple[str, Any]] = 
 def resolve(raw: dict[str, Any], overrides: Iterable[tuple[str, Any]] = (),
             cls: type[BaseConfig] = Config) -> Any:
 
+    raw = cls.prepare(raw)
     tables = {table for table, _ in cls.kinds.values()}
     if (unknown := set(raw) - tables - cls.foreign_tables - {'global'}):
         raise ConfigError(f'unknown table(s) {", ".join(sorted(unknown))}; '
