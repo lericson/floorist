@@ -59,16 +59,19 @@ try {
     throw new Error(`timed out waiting for ${re}`);
   }
   let t0 = Date.now();
-  if (/Could not/.test(await waitStatus(/Model loaded|Could not/, Number(process.env.LOAD_TIMEOUT ?? 600)*1000)))
-    throw new Error(await status());
+  // Nothing is downloaded until the first prediction asks for the model.
+  await waitStatus(/Press Enter/, 60000);
   await page.focus('canvas');
   for (const key of ['ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft'])
     await page.keyboard.press(key);
   const walls = () => page.evaluate(() => window.flooristWeb.numWalls());
   t0 = Date.now();
   await page.keyboard.press('Enter');
-  // Walls must appear while the prediction is still running.
-  await waitStatus(/Predicting: [1-9]\d* tokens/, 900000);
+  // The first Enter loads the model, then predicts; walls must appear while
+  // the prediction is still running.
+  if (/Could not/.test(await waitStatus(/Predicting: [1-9]\d* tokens|Could not/,
+                                        Number(process.env.LOAD_TIMEOUT ?? 600)*1000 + 900000)))
+    throw new Error(await status());
   const midWalls = await walls();
   await page.screenshot({path: path.join(root, 'test', 'e2e-streaming.png')});
   await waitStatus(/Predicted \d+ walls/, 900000);

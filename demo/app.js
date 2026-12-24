@@ -84,7 +84,14 @@ function call(message, handlers = {}) {
 }
 const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms/1000} s`)), ms));
 
-const modelReady = (async () => {
+// The model (about 80 MB) is only downloaded when the first prediction asks
+// for it, not when the page opens. A failed load is retried on the next try.
+let modelReady = null;
+function loadModel() {
+    modelReady ??= loadModelNow().catch((e) => { modelReady = null; throw e; });
+    return modelReady;
+}
+async function loadModelNow() {
     try {
         const sizes = {};
         const progress = () => {
@@ -112,13 +119,13 @@ const modelReady = (async () => {
             where = 'on the page';
             ({ep} = await call(load));
         }
-        setStatus(`Model loaded (${ep}, ${where}). Press Enter to predict walls.`);
+        setStatus(`Model loaded (${ep}, ${where}).`);
     } catch (e) {
         setStatus(`Could not load the model: ${e.message ?? e}`);
         throw e;
     }
-})();
-modelReady.catch(() => {});
+}
+setStatus('Press Enter to predict walls. The first prediction downloads the model (about 80 MB).');
 const stepSize = 3*H_per_s/H;
 
 const trueWalls = await loadWalls();
@@ -540,7 +547,7 @@ async function doCompletion() {
         g.fill(drawCompl.circle.fillStyle);
         predictedWalls = [];
 
-        await modelReady;
+        await loadModel();
         const gridmap = gridmapCodes();
         const visible = visibleSegments(gridmap, config.model);
         const maxVisible = config.model.max_num_context_segments;
