@@ -9,7 +9,6 @@ from warnings import warn
 import numpy as np
 from scipy.spatial import distance_matrix
 
-from . import stats
 from .floorplans import FloorPlan, lines_to_path
 from .polylines import (cut_segments, dedupe, distance_lines_points,
                         find_outlines, graph_to_segments, merge_nearby_points,
@@ -68,7 +67,6 @@ def find_segs(fplan: FloorPlan, *, kinds) -> SegmentsArray:
     return split_segments(path_to_polylines(lines_to_path(fplan.find_lines(kinds=kinds))))
 
 
-@stats.measure_func
 def cleaned_segments(segs, *, cluster_points_dist, trim_min_cost):
 
     if segs.shape[0] == 0:
@@ -211,14 +209,12 @@ def _valid_positions_gen(floorplan: FloorPlan, n: int = 100) -> Iterable[np.ndar
             inside |= ((num_contained & 1) == 1)
         yield from P[inside]
 
-@stats.measure_func
 def sample_valid_positions(floorplan: FloorPlan, n: int) -> np.ndarray:
     gen = _valid_positions_gen(floorplan, n=n)
     poses = islice(gen, n)
     return np.array(list(poses))
 
 
-@stats.measure_func
 def maximum_distance_subset(points, *, n=None, min_dist=np.inf):
     n = n if n else len(points)
     dmat = distance_matrix(points, points)

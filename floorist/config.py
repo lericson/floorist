@@ -232,7 +232,6 @@ class TrainingConfig:
 
     start_step:       int  = 0
     accumulate_steps: int  = 1
-    timings_steps:    int  = 0
     dump_parameters:  bool = False
     detect_anomalies: bool = False
 

@@ -7,7 +7,6 @@ from typing import Iterable, cast
 import numpy as np
 import torch
 
-from .. import stats
 from ..dataset import Dataset, expand_paths, write_sidecar
 from ..polylines import rasterize_segs
 from ..types import ExampleItem
@@ -22,7 +21,6 @@ def normalized_segments(item: ExampleItem) -> np.ndarray:
     return segments_norm
 
 
-@stats.measure_func
 def render_target_gridmap(item: ExampleItem) -> np.ndarray:
     ogm_cells = np.atleast_3d(item['gridmap_cells'])
     assert ogm_cells.shape[-1] == 1

@@ -20,7 +20,6 @@ and can be collapsed into one segment, dedupe() does this.
 
 import numpy as np
 
-from .. import stats
 from ..utils import nb_isclose
 from .basic import njit, split_segments
 
@@ -236,7 +235,6 @@ def filter_null_segments(polylines):
     return segs[~np.all(np.isclose(segs[:, 0], segs[:, 1]), axis=1)]
 
 
-@stats.measure_func
 def dedupe(polylines, *, dtype=None):
     "Deduplicate segments by expanding and removing duplicate segments."
     if not len(polylines):

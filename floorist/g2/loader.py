@@ -11,7 +11,6 @@ import numpy as np
 import numpy_madvise
 import torch
 
-from .. import stats
 from ..config import Config
 from ..dataset import Dataset, expand_paths
 from ..polylines import njit
@@ -52,25 +51,23 @@ def prefetch(it: Iterator[R], maxsize: int = 5) -> Iterator[R]:
     queue = Queue[R | StopIteration](maxsize=maxsize)
     def producer() -> None:
         while True:
-            with stats.timed('prefetch_next()'):
-                try:
-                    item = next(it)
-                except StopIteration as e:
-                    queue.put(e)
-                    break
+            try:
+                item = next(it)
+            except StopIteration as e:
+                queue.put(e)
+                break
             queue.put(item)
     def consumer() -> Iterator[R]:
         while True:
-            with stats.timed('prefetch_queue_get()'):
-                while t.is_alive() or not queue.empty():
-                    try:
-                        item = queue.get(timeout=1.0)
-                    except Empty:
-                        log.warning('prefetch: waiting for queue.get()')
-                    else:
-                        break
+            while t.is_alive() or not queue.empty():
+                try:
+                    item = queue.get(timeout=1.0)
+                except Empty:
+                    log.warning('prefetch: waiting for queue.get()')
                 else:
-                    raise RuntimeError('producer thread died')
+                    break
+            else:
+                raise RuntimeError('producer thread died')
             if isinstance(item, StopIteration):
                 break
             yield item

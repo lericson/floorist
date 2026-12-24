@@ -12,7 +12,6 @@ import torch
 import torch.backends.cuda
 from tqdm import tqdm
 
-from .. import stats
 from ..config import Config, FlooristConfig, parse_args
 from ..dataset import Dataset, sidecar_dir, write_sidecar
 from ..types import MODALITY_FIELDS, Example
@@ -35,7 +34,6 @@ def main(args=None) -> None:
     parser.add_argument('dirs', nargs='*', metavar='PATH',
                         help='dataset files, directories or globs (default: dataset.paths)')
     parser.add_argument('--top-p', type=float, default=0.8, help='nucleus/top-p sampling probability')
-    parser.add_argument('--print-timings', action='store_true', help='print timings')
     parser.add_argument('--suffix', default='', help='suffix for the output segments key')
     cfg, ns = parse_args(args, parser=parser)
 
@@ -47,7 +45,6 @@ def main(args=None) -> None:
 
     dataset_spec   = expand_dataset_spec(ns.dirs or cfg.dataset.paths)
     model_filename = cfg.training.model_filename
-    print_timings  = ns.print_timings
     suffix         = ns.suffix
 
     predict_segments_key = MODALITY_FIELDS['target_segments']
@@ -55,10 +52,6 @@ def main(args=None) -> None:
 
     device = cfg.device
     dtype  = cfg.dtype
-
-    if device.type == 'cuda' and print_timings:
-        stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
-        stats.post_time_hooks.append(lambda: torch.cuda.synchronize())
 
     dataset_scale_np = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
     embedding_scale_np = np.broadcast_to(cfg.dataset.embedding_scale, (2,))
@@ -117,10 +110,6 @@ def main(args=None) -> None:
 
             assert pred.sample.segments is not None
             outputs.append(pred.sample.segments)
-
-        if print_timings:
-            stats.print_summary()
-            stats.clear(local=False)
 
         key = f'output_{model_name}'
         log.info('  writing %s', write_sidecar(path, key, {key: outputs}, overwrite=True))

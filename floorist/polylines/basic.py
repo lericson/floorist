@@ -7,7 +7,6 @@ import numpy as np
 from numpy import typing as npt
 from numpy.lib.stride_tricks import as_strided
 
-from .. import stats
 
 T = TypeVar('T', int, float)
 Pos: TypeAlias = tuple[T, T]
@@ -313,7 +312,6 @@ def interpolate_polyline(line, dt, *, error_on_outside=False,
         return line_out, interp_indices
 
 
-@stats.measure_func
 @compose(list)
 def subdivide_segments(polylines: Sequence[PolyLine], *, max_length: float,
                        eps=np.finfo(float).eps) -> Iterable[PolyLineArray]:
@@ -403,7 +401,6 @@ def rowwise_difference(haystack, needles):
     return out[:n]
 
 
-@stats.measure_func
 def sorted_segments(segs: npt.ArrayLike, p: Pos) -> tuple[PolyLineArray, np.ndarray, np.ndarray]:
     "Sort segments in order of increasing distance from the given point"
     segs   = np.asarray(segs)

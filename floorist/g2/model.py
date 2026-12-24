@@ -4,7 +4,6 @@ from typing import Callable, Container, TypeAlias, Mapping, Any
 
 import numpy as np
 import torch
-from floorist import stats
 from torch import nn
 from torch.nn.parameter import Parameter
 
@@ -230,65 +229,61 @@ class AutoRegressiveModel(nn.Module):
 
     def encode(self, contexts, seqs, *, start_at=None):
 
-        with stats.timed('context_encoder'):
-            ctx_emb, ctx_pos, ctx_pad = self.encode_contexts(contexts)
+        ctx_emb, ctx_pos, ctx_pad = self.encode_contexts(contexts)
 
         # A decoder with a cache can only continue from what it holds.
         if start_at is not None and hasattr(self.decoder, 'cached_len'):
             start_at = min(start_at, self.decoder.cached_len())
 
-        with stats.timed('sequence embedding'):
-            seqs_emb = self.target_segemb.forward_batch(seqs)
+        seqs_emb = self.target_segemb.forward_batch(seqs)
 
-        with stats.timed('attention masks'):
-            *batch_shape, seq_len, _ = seqs_emb.shape
-            device = seqs_emb.device
-            inds = torch.arange(self.max_num_tokens, device=device)
-            inds = inds.expand(*batch_shape, -1)
+        *batch_shape, seq_len, _ = seqs_emb.shape
+        device = seqs_emb.device
+        inds = torch.arange(self.max_num_tokens, device=device)
+        inds = inds.expand(*batch_shape, -1)
 
-            lens = [len(seq) for seq in seqs]
-            new_seq_len = max(lens) if self.sliced_tensors else self.max_num_tokens
-            # Round up so there are few distinct shapes; backends like MPS
-            # cache a compiled graph per shape and run out of memory. Not
-            # when decoding incrementally, the cache needs the exact length.
-            if start_at is None:
-                new_seq_len = min(-(-new_seq_len // 64) * 64, self.max_num_tokens)
+        lens = [len(seq) for seq in seqs]
+        new_seq_len = max(lens) if self.sliced_tensors else self.max_num_tokens
+        # Round up so there are few distinct shapes; backends like MPS
+        # cache a compiled graph per shape and run out of memory. Not
+        # when decoding incrementally, the cache needs the exact length.
+        if start_at is None:
+            new_seq_len = min(-(-new_seq_len // 64) * 64, self.max_num_tokens)
 
-            seqs_emb = seqs_emb[:, :new_seq_len]
-            inds     = inds[:, :new_seq_len]
+        seqs_emb = seqs_emb[:, :new_seq_len]
+        inds     = inds[:, :new_seq_len]
 
-            lens_tensor = torch.tensor(lens, device=device)
-            mask_pad = lens_tensor[..., None] <= inds
+        lens_tensor = torch.tensor(lens, device=device)
+        mask_pad = lens_tensor[..., None] <= inds
 
-            mask = self.mask[:new_seq_len, :new_seq_len]
+        mask = self.mask[:new_seq_len, :new_seq_len]
 
-        with stats.timed('trafo'):
 
-            kw: dict[str, Any] = {}
-            if self.rope2d:
-                tokens = seqs if isinstance(seqs, torch.Tensor) else \
-                    nn.utils.rnn.pad_sequence(list(seqs), batch_first=True, padding_value=TOK_STOP)
-                tokens = nn.functional.pad(tokens, (0, max(0, new_seq_len - tokens.shape[-1])), value=TOK_STOP)
-                kw = dict(pos=self.token_pos(tokens[:, :new_seq_len]), mem_pos=ctx_pos)
+        kw: dict[str, Any] = {}
+        if self.rope2d:
+            tokens = seqs if isinstance(seqs, torch.Tensor) else \
+                nn.utils.rnn.pad_sequence(list(seqs), batch_first=True, padding_value=TOK_STOP)
+            tokens = nn.functional.pad(tokens, (0, max(0, new_seq_len - tokens.shape[-1])), value=TOK_STOP)
+            kw = dict(pos=self.token_pos(tokens[:, :new_seq_len]), mem_pos=ctx_pos)
 
-            if start_at is not None:
-                seqs_emb = seqs_emb[..., start_at:, :]
-                mask     =     mask[..., start_at:, :]
-                if 'pos' in kw:
-                    kw['pos'] = kw['pos'][..., start_at:, :]
+        if start_at is not None:
+            seqs_emb = seqs_emb[..., start_at:, :]
+            mask     =     mask[..., start_at:, :]
+            if 'pos' in kw:
+                kw['pos'] = kw['pos'][..., start_at:, :]
 
-            if not self.batch_first:
-                ctx_emb  = ctx_emb.transpose(0, 1)
-                seqs_emb = seqs_emb.transpose(0, 1)
+        if not self.batch_first:
+            ctx_emb  = ctx_emb.transpose(0, 1)
+            seqs_emb = seqs_emb.transpose(0, 1)
 
-            encoding = self.decoder(seqs_emb, ctx_emb, start_at=start_at,
-                                    tgt_mask=mask, tgt_key_padding_mask=mask_pad,
-                                    memory_key_padding_mask=ctx_pad, **kw)
+        encoding = self.decoder(seqs_emb, ctx_emb, start_at=start_at,
+                                tgt_mask=mask, tgt_key_padding_mask=mask_pad,
+                                memory_key_padding_mask=ctx_pad, **kw)
 
-            if not self.batch_first:
-                encoding = encoding.transpose(0, 1)
+        if not self.batch_first:
+            encoding = encoding.transpose(0, 1)
 
-            return encoding
+        return encoding
 
     def forward(self, contexts, seqs, *, start_at=None):
         encoding = self.encode(contexts, seqs, start_at=start_at)
@@ -314,17 +309,16 @@ class AutoRegressiveModel(nn.Module):
         seq_lens = list(map(len, targets))
         nlls = -self.logits(batch.contexts, inputs_)
 
-        with stats.timed('loss computation'):
-            lens       = torch.tensor(seq_lens, device=nlls.device)
-            starts     = torch.cumsum(lens, dim=0) - lens
-            batch_inds = torch.repeat_interleave(torch.arange(len(seqs), device=nlls.device), lens)
-            seq_inds   = torch.arange(int(lens.sum()), device=nlls.device) - torch.repeat_interleave(starts, lens)
-            tok_inds   = torch.concat(targets)
-            assert batch_inds.device == seq_inds.device == tok_inds.device
-            nll = scale * torch.mean(nlls[batch_inds, seq_inds, tok_inds])
+        lens       = torch.tensor(seq_lens, device=nlls.device)
+        starts     = torch.cumsum(lens, dim=0) - lens
+        batch_inds = torch.repeat_interleave(torch.arange(len(seqs), device=nlls.device), lens)
+        seq_inds   = torch.arange(int(lens.sum()), device=nlls.device) - torch.repeat_interleave(starts, lens)
+        tok_inds   = torch.concat(targets)
+        assert batch_inds.device == seq_inds.device == tok_inds.device
+        nll = scale * torch.mean(nlls[batch_inds, seq_inds, tok_inds])
 
-            mles = nlls[batch_inds, seq_inds].argmin(dim=-1)
-            accuracy = torch.mean((mles == tok_inds).float())
+        mles = nlls[batch_inds, seq_inds].argmin(dim=-1)
+        accuracy = torch.mean((mles == tok_inds).float())
 
         return Loss(nll=nll, accuracy=accuracy)
 

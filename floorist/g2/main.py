@@ -14,7 +14,6 @@ from typing import Iterable, Mapping, SupportsFloat
 
 import numpy as np
 import torch
-from floorist import stats
 from floorist.utils import divisible
 from torch import optim
 from tqdm import tqdm
@@ -175,12 +174,6 @@ def main(args=None) -> None:
     lv     = ts.TS()
     av     = ts.TS()
 
-    # Timings are only meaningful if the device has finished its work.
-    if device.type in ('cuda', 'mps') and training.timings_steps:
-        sync = torch.cuda.synchronize if device.type == 'cuda' else torch.mps.synchronize
-        stats.pre_time_hooks.append(sync)
-        stats.post_time_hooks.append(sync)
-
     target_modality: Modality
     if isinstance(cfg.model, FlooristConfig):
         from .model import model_from_config
@@ -230,7 +223,6 @@ def main(args=None) -> None:
     report_steps     = training.report_steps
     sample_steps     = training.sample_steps
     save_steps       = training.save_steps
-    timings_steps    = training.timings_steps
     validate_steps   = training.validate_steps
 
     train_batches, validate_batches, num_batches = batch_iters_from_config(cfg)
@@ -243,34 +235,31 @@ def main(args=None) -> None:
 
         model.train()
 
-        with stats.timed('forward pass'):
-            # | || || |_
-            loss = model.loss(next(train_batches))
+        # | || || |_
+        loss = model.loss(next(train_batches))
 
-        with stats.timed('backward pass'):
-            (loss.nll / accumulate_steps).backward()
+        (loss.nll / accumulate_steps).backward()
 
         if divisible(step + 1, accumulate_steps):
-            with stats.timed('optimizer step'):
-                if training.grad_clip:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), training.grad_clip)
-                optimizer.step()
-                optimizer.zero_grad()
-                scheduler.step()
+            if training.grad_clip:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), training.grad_clip)
+            optimizer.step()
+            optimizer.zero_grad()
+            scheduler.step()
 
         lt     = lt(loss.nll.detach().item())
         lt_ema = lt_ema(lt)
         at     = at(loss.accuracy.item())
 
         if divisible(step, validate_steps):
-            with evaled(model), stats.timed('validation'):
+            with evaled(model):
                 losses = [model.loss(next(validate_batches))
                           for i in tqdm(range(num_validate_batches), desc='val', leave=False)]
                 lv = lv(np.mean([loss.nll.item()      for loss in losses]))
                 av = av(np.mean([loss.accuracy.item() for loss in losses]))
 
         if divisible(step, sample_steps):
-            with evaled(model), stats.timed('sampling'):
+            with evaled(model):
                 for j in range(num_sample_batches):
                     filename = Path(f'output/out_{step:09d}_{j:02d}_{{i:02d}}.{{ext}}')
                     filename.parent.mkdir(exist_ok=True)
@@ -289,10 +278,6 @@ def main(args=None) -> None:
                        training.checkpoint_filename)
 
         lr = float(optimizer.param_groups[0]['lr'])
-
-        if divisible(step, timings_steps):
-            stats.print_summary()
-            stats.clear(local=False)
 
         if divisible(step, report_steps):
             dt = clock() - start_time

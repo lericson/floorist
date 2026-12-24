@@ -2,7 +2,6 @@ import logging
 
 import numpy as np
 
-from .. import stats
 from .basic import split_segments, subdivide_segments
 from .dedupe import dedupe
 from .intersect import split_intersections
@@ -10,7 +9,6 @@ from .intersect import split_intersections
 log = logging.getLogger(__name__)
 
 
-@stats.measure_func
 def polylines_to_cleaned_segments(polylines, *, trunc_dist=None, max_seg_len=None):
 
     raise ValueError('this ride is closed for maintenance')

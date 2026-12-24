@@ -2,7 +2,6 @@ from warnings import warn
 
 import numpy as np
 
-from .. import stats
 from ..polylines import njit, rasterize_segs
 from .distgrid import dilate2d
 from .located_grid import LocatedGrid
@@ -103,7 +102,6 @@ def lidar_histogram_mode(points, hits, nbins=360*10, min_npoints=2, k=1):
     return theta
 
 
-@stats.measure_func
 def recover_axis_alignment(points, hits):
     theta = lidar_histogram_mode(points, hits)
     assert np.isfinite(theta)
@@ -120,7 +118,6 @@ def apply_transform_inplace(x, W, b):
     x2[...] = x2 @ W.T
 
 
-@stats.measure_func
 def render_gridmap(scans,
                    wall_points,
                    window_points,

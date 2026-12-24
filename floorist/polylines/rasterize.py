@@ -3,7 +3,6 @@ from math import floor
 import numpy as np
 from numpy import typing as npt
 
-from .. import stats
 from .basic import MPLPathLike, njit, plot_path
 
 coord_types = {'float32', 'float64', 'int32', 'int64'}
@@ -197,7 +196,6 @@ def _draw_segs(rr, segs, conservative):
         _draw_line(rr, r0, c0, r1, c1)
 
 
-@stats.measure_func
 def rasterize_segs(segs: np.ndarray,
                    image_or_shape: tuple[int, ...] | np.ndarray,
                    *,

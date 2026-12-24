@@ -14,7 +14,7 @@ from typing import TypeAlias
 import numpy as np
 from scipy.spatial import KDTree
 
-from .. import floorplans, floorplans_kth, stats
+from .. import floorplans, floorplans_kth
 from ..config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict
 from ..dataset import SUFFIX, Plan, Writer, schema_columns, select_nearest
 from ..polylines import dedupe, distance_lines_points, extend_segments, njit
@@ -111,46 +111,44 @@ def samples_iter(env, path, dataset: DatasetConfig):
 
     path_tree = KDTree(path)
 
-    for t, (x, y) in stats.timed_iter(enumerate(path), name='sampling loop'):
+    for t, (x, y) in enumerate(path):
 
         scan = env.lidar_scan(x, y)
 
-        with stats.timed('compute parameters'):
 
-            # Find walls by which rays terminated.
-            wall_hits = scan.points[scan.hits]
+        # Find walls by which rays terminated.
+        wall_hits = scan.points[scan.hits]
 
-            # Find window points from wall points (windows < walls.) Only
-            # windows within reach of the LIDAR can be near a hit.
-            windows = env.windows_exterior
-            d_pos = distance_lines_points(windows, scan.position[None])[:, 0]
-            windows = windows[d_pos < env.lidar.r_max + 1.0]
-            d = distance_lines_points(windows, wall_hits)
-            # TODO Magic Constant
-            window_hits = wall_hits[np.any(d < 5e-2, axis=0)]
-            del d
+        # Find window points from wall points (windows < walls.) Only
+        # windows within reach of the LIDAR can be near a hit.
+        windows = env.windows_exterior
+        d_pos = distance_lines_points(windows, scan.position[None])[:, 0]
+        windows = windows[d_pos < env.lidar.r_max + 1.0]
+        d = distance_lines_points(windows, wall_hits)
+        # TODO Magic Constant
+        window_hits = wall_hits[np.any(d < 5e-2, axis=0)]
+        del d
 
-            scans[t] = scan
-            all_wall_hits   = np.concatenate((  all_wall_hits,   wall_hits))
-            all_window_hits = np.concatenate((all_window_hits, window_hits))
+        scans[t] = scan
+        all_wall_hits   = np.concatenate((  all_wall_hits,   wall_hits))
+        all_window_hits = np.concatenate((all_window_hits, window_hits))
 
-            nearby_scan_inds = path_tree.query_ball_point(scan.position, r=max_scan_dist)
-            # Make sure t is last
-            t_ind = nearby_scan_inds.index(t)
-            nearby_scan_inds[t_ind], nearby_scan_inds[-1] = nearby_scan_inds[-1], t
-            nearby_scans = [scans[i] for i in nearby_scan_inds if scans[i] is not None]
+        nearby_scan_inds = path_tree.query_ball_point(scan.position, r=max_scan_dist)
+        # Make sure t is last
+        t_ind = nearby_scan_inds.index(t)
+        nearby_scan_inds[t_ind], nearby_scan_inds[-1] = nearby_scan_inds[-1], t
+        nearby_scans = [scans[i] for i in nearby_scan_inds if scans[i] is not None]
 
-            wall_hits_inside   = all_wall_hits[is_inside(all_wall_hits, scan.position, ogm_scale)]
-            window_hits_inside = all_window_hits[is_inside(all_window_hits, scan.position, ogm_scale)]
+        wall_hits_inside   = all_wall_hits[is_inside(all_wall_hits, scan.position, ogm_scale)]
+        window_hits_inside = all_window_hits[is_inside(all_window_hits, scan.position, ogm_scale)]
 
         assert nearby_scans[-1] is scan
 
         gridmap = render_gridmap(nearby_scans, wall_hits_inside, window_hits_inside,
                                  scale=ogm_scale, shape=ogm_shape)
 
-        with stats.timed('segment selection'):
-            near_segs = select_nearest(segs, gridmap.origin_xy, gridmap.rotmat_xy,
-                                       dataset.max_num_segments_sample)
+        near_segs = select_nearest(segs, gridmap.origin_xy, gridmap.rotmat_xy,
+                                   dataset.max_num_segments_sample)
 
         yield Sample(env,
                      scan,
@@ -193,13 +191,12 @@ _ap.add_argument('--single', '-1', default=False, action='store_true', help='No 
 _ap.add_argument('--force', '-f', default=False, action='store_true', help='Overwrite existing')
 _ap.add_argument('--output-dir', '-o', type=Path, default=Path('.'),
                  help='Write OUTPUT_DIR/<building>_<plan>.arrow (default: current directory)')
-_ap.add_argument('--print-timing', default=False, action='store_true', help='Print timing after run')
 _ap.add_argument('--seed', default=None, type=int, help='Seed random generators (per floor plan)')
 _ap.add_argument('--paths', type=Path, metavar='DIR',
                  help='Read the robot paths of each floor plan from DIR/<plan>.json if it exists, '
                       'otherwise sample them and write that file')
 _ap.add_argument('--threads', default=False, action='store_true',
-                 help='Sample in threads instead of processes (slower, but --print-timing sees it all)')
+                 help='Sample in threads instead of processes (slower)')
 
 
 def lidar_from_config(cfg: SamplerConfig) -> LIDAR:
@@ -229,10 +226,6 @@ def main():
         for i, floorplan in enumerate(floorplans):
             log.info(f'[{i+1}/{len(floorplans)}] processing {floorplan.filepath}')
             process_floorplan(args, cfg, floorplan, lidar, pool)
-
-    if args.print_timing:
-        stats.print_summary()
-        stats.clear(local=False)
 
 
 def plan_name(floorplan) -> str:

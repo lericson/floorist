@@ -1,16 +1,13 @@
 import numpy as np
 
-from .. import stats
 from .basic import njit, split_segments, segments_view, sort_vertices
 
 
-@stats.measure_func
 def split_intersections(segs, *, dtype=None):
     "Split each segment whereever another segment crosses"
     return split_along(segs, segs, dtype=dtype)
 
 
-@stats.measure_func
 def split_along(segs, along, *, dtype=None):
     "Split segments in segs whereever segments in along cross"
     dtype = segs.dtype if dtype is None else dtype

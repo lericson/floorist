@@ -9,7 +9,6 @@ import numpy as np
 import pyarrow as pa
 import torch
 
-from .. import stats
 from ..config import Config, DatasetConfig, parse_args
 from ..dataset import (ColumnSpec, Dataset, Plan, Writer, expand_paths,
                        from_arrow, nearest_segments, to_arrow)
@@ -59,13 +58,11 @@ class Grids:
         return cls(ogm_scale, embedding_scale, dice_grid, vertex_grid)
 
 
-@stats.measure_func
 def filter_in_range(segs, embedding_scale):
     in_range = np.abs(segs) < embedding_scale/2.0
     return segs[in_range.all(axis=(-2, -1))]
 
 
-@stats.measure_func
 def annotate(ogm_cells: np.ndarray, nearest: Sequence[np.ndarray], grids: Grids,
              device='cpu') -> tuple[list[np.ndarray], list[np.ndarray]]:
     """Input and predict segments of a batch of samples, from their grids
@@ -89,7 +86,6 @@ def annotate(ogm_cells: np.ndarray, nearest: Sequence[np.ndarray], grids: Grids,
     return inputs, targets
 
 
-@stats.measure_func
 def diff(ogm, segments, recovered, grids: Grids):
 
     lg = LocatedGrid([],

@@ -1,6 +1,5 @@
 import torch
 
-from .. import stats
 from ..utils import divisible
 from .embed import TOK_STOP, TOK_START, NUM_VERTICES_PER_SEGMENT, NUM_COORDS_PER_VERTEX
 
@@ -29,7 +28,6 @@ def top_p_logits(logits: torch.Tensor, top_p: float) -> torch.Tensor:
     return logits
 
 
-@stats.measure_func
 def sample(model, contexts, *, segment_sets=None, min_num_segments=1,
            max_num_segments=None, top_p=0.8, temp=None):
 

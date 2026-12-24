@@ -16,7 +16,6 @@ import torch
 from PIL import Image
 from tqdm import tqdm
 
-from .. import stats
 from ..config import CNNConfig, Config, parse_args
 from ..dataset import Dataset, sidecar_dir, write_sidecar
 from ..g2 import svg
@@ -70,7 +69,6 @@ def main() -> None:
                                      'sidecar test_<model hash> of each dataset file.')
     parser.add_argument('dirs', nargs='*', metavar='PATH',
                         help='dataset files, directories or globs (default: dataset.paths)')
-    parser.add_argument('--print-timings', action='store_true', help='print timings')
     cfg, ns = parse_args(parser=parser)
 
     if not isinstance(cfg.model, CNNConfig):
@@ -82,16 +80,11 @@ def main() -> None:
 
     dataset_spec   = expand_dataset_spec(ns.dirs or cfg.dataset.paths)
     model_filename = cfg.training.model_filename
-    print_timings  = ns.print_timings
 
     dataset_scale_np = np.broadcast_to(cfg.dataset.dataset_scale, (2,))
 
     device = cfg.device
     dtype  = cfg.dtype
-
-    if device.type == 'cuda' and print_timings:
-        stats.pre_time_hooks.append(lambda: torch.cuda.synchronize())
-        stats.post_time_hooks.append(lambda: torch.cuda.synchronize())
 
     model_bytes = Path(model_filename).read_bytes()
     model_hash = sha256(model_bytes).digest()
@@ -132,36 +125,28 @@ def main() -> None:
 
             assert pred.item_num == i
 
-            with stats.timed('save_images'):
-                for ext, tensor in pred.as_images().items():
-                    arr = (255*tensor).byte().numpy(force=True)
-                    im = Image.fromarray(arr)
-                    im.save(fspath(filename).format(i=i, ext=ext))
+            for ext, tensor in pred.as_images().items():
+                arr = (255*tensor).byte().numpy(force=True)
+                im = Image.fromarray(arr)
+                im.save(fspath(filename).format(i=i, ext=ext))
 
-            with stats.timed('numpify'):
-                ex_np = pred.numpy(force=True)
+            ex_np = pred.numpy(force=True)
 
-                assert ex_np.context.image is not None
-                assert ex_np.context.segments is not None
-                assert ex_np.target.image is not None
-                assert ex_np.target.segments is not None
-                assert ex_np.sample.image is not None
-                assert ex_np.sample.segments is not None
+            assert ex_np.context.image is not None
+            assert ex_np.context.segments is not None
+            assert ex_np.target.image is not None
+            assert ex_np.target.segments is not None
+            assert ex_np.sample.image is not None
+            assert ex_np.sample.segments is not None
 
-            with stats.timed('svg'):
-                svg.write([ex_np.context.segments,
-                           ex_np.target.segments,
-                           ex_np.sample.segments],
-                          ex_np.context.image,
-                          dataset_scale_np,
-                          filename=fspath(filename).format(i=i, ext='svg'))
+            svg.write([ex_np.context.segments,
+                       ex_np.target.segments,
+                       ex_np.sample.segments],
+                      ex_np.context.image,
+                      dataset_scale_np,
+                      filename=fspath(filename).format(i=i, ext='svg'))
 
-            with stats.timed('as_item'):
-                items.append(pred.as_item(model_name=model_name))
-
-        if print_timings:
-            stats.print_summary()
-            stats.clear(local=False)
+            items.append(pred.as_item(model_name=model_name))
 
         columns = {k: [item[k] for item in items] for k in items[0]} if items else {}
         if columns:
@@ -198,29 +183,24 @@ def _predict(ds: Dataset, model, cfg: Config, *, fields) -> Iterable[Prediction]
 
     for batch in batches:
 
-        with stats.timed('autoencode'):
-            outputs = model.autoencode(batch.contexts)
-            probs = torch.sigmoid(outputs)[..., 0, :, :]
-            mles = 0.5 < probs
+        outputs = model.autoencode(batch.contexts)
+        probs = torch.sigmoid(outputs)[..., 0, :, :]
+        mles = 0.5 < probs
 
-        with stats.timed('marching_squares'):
-            segments, slices = march_stack((~mles).float())
+        segments, slices = march_stack((~mles).float())
 
-        with stats.timed('cpu transfer'):
-            segments *= dataset_scale_half_th
-            slices    = slices.cpu()
-            segments  = segments.cpu()
-            starts    = slices[:, 0]
-            ends      = slices[:, 1]
+        segments *= dataset_scale_half_th
+        slices    = slices.cpu()
+        segments  = segments.cpu()
+        starts    = slices[:, 0]
+        ends      = slices[:, 1]
 
-        with stats.timed('reprojection'):
-            segments = lg.xy_(lg.ij_(np.asarray(segments), floor=True))
+        segments = lg.xy_(lg.ij_(np.asarray(segments), floor=True))
 
         for i, example in enumerate(batch.unzip()):
 
-            with stats.timed('dedupe'):
-                segs_i = segments[starts[i] : ends[i]]
-                segs_i = dedupe(segs_i)
+            segs_i = segments[starts[i] : ends[i]]
+            segs_i = dedupe(segs_i)
 
             pred = Prediction(item_num=next_item_num(),
                               target=example.target,
