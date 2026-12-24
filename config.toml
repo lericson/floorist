@@ -1,7 +1,10 @@
-# Floorist configuration. [global] selects one section of each kind by name;
-# `base` inherits from another section of the same kind. See floorist/config.py.
+# Configuration of every tool: lisa (datasets, samplers), floorist and flooral
+# (models, trainings). [global] selects one section of each kind by name;
+# `base` inherits from another section of the same kind. See lisa/config.py for
+# the format, floorist/config.py and flooral/config.py for the model sections.
+# Tools read this file unless given --config=FILE or $LISA_CONFIG.
 #
-# The paper's experiments select these sections (see exp_*/experiment):
+# The paper's experiments, by their run names, select these sections:
 #
 #   exp_1a_121           (defaults below; the main model)
 #   exp_1a_121_30        --dataset=kth_30m --model=floorist_30m --training=batch_size_1
@@ -160,7 +163,7 @@ save_steps     = 300
 
 
 ###############################################################################
-# Data generation (floorist.lisa)                                             #
+# Data generation (lisa)                                                      #
 ###############################################################################
 
 [samplers.default]

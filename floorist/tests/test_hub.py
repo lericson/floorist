@@ -22,7 +22,7 @@ def test_round_trip(tmp_path, name):
 
 
 def test_legacy_keys_in_saved_configs(tmp_path):
-    "Configs written before flooral got its own package load, with Floorist's values only"
+    "Configs written before the restructure, as the published config.json, load with Floorist's values only"
     import json
     from floorist.config import ConfigError
     m, cfg = tiny_model('floorist')
@@ -33,6 +33,8 @@ def test_legacy_keys_in_saved_configs(tmp_path):
     model.update(vertex_embedding='table', vertex_features=['row', 'col', 'radius', 'dice'],
                  vertex_residual=True, canonical_endpoints=False, dicing_factor=6)
     model['decoder'].update(layer='rztx', rope2d=False)
+    for training in obj['config']['trainings'].values():
+        training['timings_steps'] = 600
     path.write_text(json.dumps(obj))
     assert hub.from_pretrained(tmp_path, device='cpu')[1].model == cfg.model
     model['canonical_endpoints'] = True

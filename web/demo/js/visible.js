@@ -1,6 +1,5 @@
 // The wall segments visible in an occupancy grid: a port of
-// floorist.predict.visible_segments (floorist/g2/annotate_ms.py and
-// floorist/polylines), exact down to the order of the segments, which the
+// floorist.predict.visible_segments (lisa/annotate and polylines/), exact down to the order of the segments, which the
 // model sees.
 //
 // Segments are arrays [[x0, y0], [x1, y1]] in metres, origin at the grid
@@ -9,7 +8,7 @@
 export const UNKNOWN = 0, FREE = 1, OCCUPIED = 2, WINDOW_BIT = 4, WINDOW = OCCUPIED | WINDOW_BIT;
 
 // Marching squares lookup: corner sum -> segment between corner positions
-// (dx, drow), as floorist.g2.marching_square._lut.
+// (dx, drow), as lisa.annotate.marching_squares._lut.
 const LUT = (() => {
   const pos = [[0, 0], [0, 1], [1, 0], [1, 1]];
   const weights = [1, 2, 4, 8];
@@ -134,7 +133,7 @@ const lexCompare = (a, b) => {
   return 0;
 };
 
-// floorist.polylines.dedupe
+// polylines.dedupe
 export function dedupe(segs) {
   let rows = segs.map(([[x0, y0], [x1, y1]]) => [x0, y0, x1, y1])
                  .filter(([x0, y0, x1, y1]) => NORM_TOL2 < (x1 - x0)**2 + (y1 - y0)**2);
@@ -155,7 +154,7 @@ export function dedupe(segs) {
   return out.map(([x0, y0, x1, y1]) => [[x0, y0], [x1, y1]]);
 }
 
-// unique_inplace in floorist/polylines/intersect.py: selection sort with
+// unique_inplace in polylines/intersect.py: selection sort with
 // deduplication of arr[0:n], in place; returns the new length.
 function uniqueInplace(arr, n) {
   let iwrite = 0, xwrite = 0.0;
@@ -178,7 +177,7 @@ function uniqueInplace(arr, n) {
 
 const isclose = (a, b) => Math.abs(a - b) <= 1e-8 + 1e-5*Math.abs(b);
 
-// floorist.polylines.split_along: split segs wherever segments in along cross.
+// polylines.split_along: split segs wherever segments in along cross.
 export function splitAlong(segs, along) {
   if (!segs.length) return [];
   const m = along.length;

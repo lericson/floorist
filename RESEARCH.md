@@ -4,6 +4,17 @@ Findings from analysing the pretrained Floorist model (`pretrained/base_model`,
 key `8yJzIz`) and the code, and the plan for what to try next. Analysis
 scripts are in `runs/analysis/` (not versioned).
 
+The experiments below ran on the code at the `pre_restructure` tag, where
+Flooral was a set of flags on the floorist model type (`vertex_embedding`,
+`canonical_endpoints`, `canonical_order`, `mask_memory`, `decoder.layer`,
+`decoder.rope2d`) and modules lived under `floorist/g2/`. Now `floorist/` is
+the paper's model only, and `flooral/` is one fixed definition: the
+canonical order, Fourier vertex embeddings with the residual, the pre-norm
+decoder and the memory mask, without RoPE. The structured vertex table, RoPE
+and `to_flooral` (converting Floorist weights) were dropped; the
+`pre_restructure` tag has them. `floorist.g2.evaluate` is now
+`floorist.evaluate` (`flooral.evaluate` for flooral models).
+
 ## Findings
 
 ### Training cost
@@ -130,7 +141,7 @@ bits/token, 81.1 %. Increase in loss (bits/token):
 
 - Floorist's decoder feed-forward reuses the cross-attention's `norm2`; `norm3`
   is dead. Fixed in the `flooral` model type; Floorist weights convert exactly
-  (`python -m floorist.g2.to_flooral`, identical logits).
+  (`python -m floorist.g2.to_flooral` at `pre_restructure`, identical logits).
 - The decoder normalises the residual stream itself before each sublayer
   (`tgt = norm(tgt)`), not only the sublayer input, and one ReZero gate scales
   all three sublayers of a layer.

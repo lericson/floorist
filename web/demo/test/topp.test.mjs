@@ -1,6 +1,6 @@
 // node test/topp.test.mjs: topP in js/model.js erases exactly what a full
 // sort does (topPReference, the straightforward port of top_p_logits in
-// floorist/g2/sample.py), on random logits with ties, flat and peaked rows.
+// floorist/model/sample.py), on random logits with ties, flat and peaked rows.
 import {topP, mulberry32} from '../js/model.js';
 
 function topPReference(logits, p) {

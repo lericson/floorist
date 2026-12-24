@@ -14,6 +14,6 @@ jobs:
           uv pip install torch --index-url https://download.pytorch.org/whl/cpu
           uv pip install -e '.[hub,onnx,test]'
       - name: Test
-        run: uv run --no-sync pytest -q tests
+        run: uv run --no-sync pytest -q
       - name: Type check
         run: uvx ty check

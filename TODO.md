@@ -6,7 +6,7 @@ Research findings and the experiment plan are in `RESEARCH.md`.
 
 ## Next: project structure and one definition of Flooral (after the demo is out)
 
-- [ ] **Rethink the package layout.** `floorist/g2/` holds several models
+- [x] (`polylines/`, `lisa/`, `floorist/`, `flooral/`; one `config.toml`; tests in each package) **Rethink the package layout.** `floorist/g2/` holds several models
       (Floorist, Flooral and its A/B variants, the CNN baseline's pieces), the
       training loop, sampling, evaluation, data loading and export. Split it
       by role: data generation (`lisa`, annotation), datasets, models (one
@@ -20,7 +20,7 @@ Research findings and the experiment plan are in `RESEARCH.md`.
       produces the deployable tree (page, demo with the Hub model URL, no
       tests, `node_modules`, local model or vendored onnxruntime), and one
       deploy: `rsync -a --delete build/ moln:project_pages/floorist/`.
-- [ ] **One definition of Flooral, no feature flags.** Today Flooral is
+- [x] (`flooral/`; the `flooral_mask` night run's weights load, trained without canonical order) **One definition of Flooral, no feature flags.** Today Flooral is
       `floorist` plus flags spread over the config: `canonical_endpoints`,
       `canonical_order`, `mask_memory`, `vertex_embedding`,
       `vertex_features`, `vertex_residual`, `decoder.layer`,
@@ -60,9 +60,9 @@ Research findings and the experiment plan are in `RESEARCH.md`.
 - The released test set is generated from published robot paths
   (`splits/test_paths/`, 50 per plan, 15,873 samples), with
   `make_dataset.sh --plans=splits/test.txt --paths=splits/test_paths`.
-- Datasets are Arrow IPC files, one per floor plan (`floorist/dataset.py`).
+- Datasets are Arrow IPC files, one per floor plan (`lisa/dataset.py`).
   `make_dataset.sh` writes them directly. Old stackarrs directories (such as
-  `tiny_dataset`) convert with `python -m floorist.dataset convert DIR... -o OUT`,
+  `tiny_dataset`) convert with `python -m lisa.dataset convert DIR... -o OUT`,
   keeping their segments. The split lists should name `.arrow` files.
 
 ## Experiments and paper results

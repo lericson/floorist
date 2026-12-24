@@ -501,7 +501,7 @@ function markTilesByPathTrace({start, end}, label) {
 
 }
 
-// Tile labels to floorist.lisa.occupancy_grid.OccupancyGrid codes.
+// Tile labels to lisa.simulate.occupancy_grid.OccupancyGrid codes.
 const labelCodes = [0, 2, 1, 6];
 
 function gridmapCodes() {

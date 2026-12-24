@@ -43,7 +43,7 @@ A paths file is JSON:
 ```
 
 Each path is a list of robot positions in metres, in the floor plan's
-coordinate frame as loaded by `floorist.floorplans_kth`, spaced at most 0.8 m
+coordinate frame as loaded by `lisa.floorplans.kth`, spaced at most 0.8 m
 apart. The simulated robot takes one LIDAR scan (720 rays, 4.5 m range) at each
 position, and each position gives one sample. The 450 test paths give 15,873
 samples.

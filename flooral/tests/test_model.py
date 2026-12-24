@@ -121,8 +121,9 @@ def test_constants_are_not_parameters():
         assert not key.endswith(('mask', 'features', 'vertex_grid_size', 'proto_pixel')), key
 
 
-# The night run's weights, trained with the code at the pre_restructure tag.
-NIGHT = Path('/Users/lericson/devel/floorist-release/runs/night/flooral_mask/model.pt')
+# The night run's weights (not published), trained with the code at the
+# pre_restructure tag, without canonical_order.
+NIGHT = Path(__file__).parents[2] / 'runs/night/flooral_mask/model.pt'
 
 
 @pytest.mark.skipif(not NIGHT.exists(), reason='night run weights missing')
@@ -131,3 +132,21 @@ def test_night_run_weights_load():
     assert isinstance(cfg.model, FlooralConfig)
     m = model_from_config(cfg.model, device='cpu', dtype=torch.float32)
     m.load_state_dict(torch.load(NIGHT, map_location='cpu'), strict=True)
+
+
+def test_legacy_keys():
+    "Old flooral sections load if they are this flooral, and say why if not"
+    import tomllib
+    base = tomllib.loads(config.DEFAULT_PATH.read_text())
+    old = {'base': 'floorist', 'type': 'flooral', 'vertex_embedding': 'fourier',
+           'canonical_endpoints': True, 'canonical_order': True, 'mask_memory': True,
+           'decoder': {'layer': 'prenorm', 'rope2d': False}}
+    tables = {**base, 'global': {**base['global'], 'model': 'old'}, 'models': {**base['models'], 'old': old}}
+    assert config.resolve(tables).model == config.load(overrides=[('global.model', 'flooral')]).model
+    del old['canonical_order']
+    with pytest.raises(config.ConfigError, match='canonical_order'):
+        config.resolve(tables)
+    old.update(canonical_order=True)
+    del old['decoder']
+    with pytest.raises(config.ConfigError, match='layer'):
+        config.resolve(tables)

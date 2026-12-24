@@ -6,7 +6,7 @@ then resolves flooral models like any other.
 
 from __future__ import annotations
 
-from floorist.config import ConfigError, ImageEncoderConfig, ModelConfig
+from floorist.config import LEGACY_KEYS, ConfigError, ImageEncoderConfig, ModelConfig
 from lisa.config import _registered, section
 
 
@@ -65,3 +65,18 @@ class FlooralConfig(ModelConfig):
     def __post_init__(self):
         if 'target_segments' not in self.modalities:
             raise ConfigError('modalities must include target_segments')
+
+
+# Flooral's options before it was its own package, as floorist.config.LEGACY_KEYS.
+# Runs trained then without canonical_order (such as the night run) have no
+# canonical_order key, and fail here: their weights load, but they were trained
+# on another token order.
+LEGACY_KEYS['flooral'] = ({'vertex_embedding':    ('fourier', 'table'),
+                           'vertex_features':     (['row', 'col', 'radius', 'dice'], ['row', 'col', 'radius', 'dice']),
+                           'vertex_residual':     (True, True),
+                           'canonical_endpoints': (True, False),
+                           'canonical_order':     (True, False),
+                           'mask_memory':         (True, False)},
+                          {'layer':               ('prenorm', 'rztx'),
+                           'rope2d':              (False, False)},
+                          'not the flooral model; the code at the pre_restructure tag has its variants')

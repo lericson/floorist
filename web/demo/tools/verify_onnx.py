@@ -41,7 +41,7 @@ for p in paths:
 maxdiff, nll_pt, nll_ox, ntok, steps, step_time = 0.0, 0.0, 0.0, 0, 0, 0.0
 for grid, ctx, tgt in rows:
     seq = model.target_segemb.sequences([torch.as_tensor(tgt)])[0]
-    from floorist.types import Batch, Example
+    from lisa.types import Batch, Example
     ex = Example(context=Example.Modalities(image=torch.as_tensor(grid[0]), segments=torch.as_tensor(ctx),
                                             sequence=None))
     batch = Batch[torch.Tensor].from_examples([ex])

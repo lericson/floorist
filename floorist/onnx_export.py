@@ -1,4 +1,4 @@
-"""Export a Floorist model to ONNX for in-browser inference (demo/).
+"""Export a Floorist model to ONNX for in-browser inference (web/demo/).
 
 Two graphs:
 
@@ -224,7 +224,7 @@ def demo_config(model, cfg) -> dict:
                   'vocab_size': model.vocab_size, 'tok_stop': TOK_STOP, 'tok_start': TOK_START,
                   'num_code_tokens': NUM_CODE_TOKENS,
                   'mask_windows': bool(getattr(cfg.model, 'mask_windows', False)),
-                  # The lines visible segments are diced along (demo/js/visible.js).
+                  # The lines visible segments are diced along (web/demo/js/visible.js).
                   'dice_grid': Grids.from_dataset(cfg.dataset).dice_grid.tolist()},
     }
 

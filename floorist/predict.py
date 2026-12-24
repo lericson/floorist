@@ -5,7 +5,7 @@
     model, cfg = from_pretrained('lericson/floorist')
     [walls] = predict(model, cfg, gridmap)
 
-gridmap is a (Q, Q) array of floorist.lisa.occupancy_grid.OccupancyGrid codes
+gridmap is a (Q, Q) array of lisa.simulate.occupancy_grid.OccupancyGrid codes
 (UNKNOWN, FREE, OCCUPIED, WINDOW), Q = cfg.dataset.Q, covering an S×S metre
 square (S = cfg.dataset.S) centred on the robot, laid out like the datasets'
 gridmap_cells. Segments are (N, 2, 2) arrays of endpoints in metres, in the

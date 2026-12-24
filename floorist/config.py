@@ -10,7 +10,7 @@ import argparse
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Iterable, Sequence
+from typing import Any, ClassVar, Iterable, Sequence, TypeAlias
 
 from lisa import config as _config
 from lisa.config import (DEFAULT_PATH, BaseConfig, ConfigError, DatasetConfig, SamplerConfig,
@@ -138,7 +138,7 @@ class FlooristConfig(ModelConfig):
     re_zero: bool
     sliced_tensors: bool = True
 
-    # Clear the window bit of input gridmaps (the exp_3a ablation)
+    # Clear the window bit of input gridmaps (the no-window ablation)
     mask_windows: bool = False
 
     image_encoder: ImageEncoderConfig
@@ -220,37 +220,67 @@ class Config(BaseConfig):
             object.__setattr__(self, 'model', dataclasses.replace(self.model, **changes))
 
 
-# Options that floorist models had before Flooral became its own package, with
-# the values that mean Floorist. Configs written then (run config.toml files, the
-# Hub model's config.json) still have them; with these values they are dropped,
-# any other value needs flooral or the code at the pre_restructure tag.
-LEGACY_MODEL_KEYS = {'vertex_embedding': 'table', 'vertex_features': None, 'vertex_residual': None,
-                     'canonical_endpoints': False, 'canonical_order': False, 'mask_memory': False,
-                     'dicing_factor': None}
-LEGACY_DECODER_KEYS = {'layer': 'rztx', 'rope2d': False}
+# Configs written before the restructure (run config.toml files, the Hub
+# models' config.json) have options that are gone. LEGACY_KEYS[type] lists, per
+# model type, the model and decoder options it had: key -> (value now, default
+# then), where the value now is None if any value goes. Sections that have any
+# of them are checked: each option's value, or its default then when absent,
+# must be the value now, and is dropped; anything else is a model these
+# packages no longer define.
+Legacy: TypeAlias = dict[str, tuple[Any, Any]]
+LEGACY_KEYS: dict[str, tuple[Legacy, Legacy, str]] = {
+    'floorist': ({'vertex_embedding':    ('table', 'table'),
+                  'vertex_features':     (None, None),
+                  'vertex_residual':     (None, None),
+                  'canonical_endpoints': (False, False),
+                  'canonical_order':     (False, False),
+                  'mask_memory':         (False, False),
+                  'dicing_factor':       (None, None)},
+                 {'layer':               ('rztx', 'rztx'),
+                  'rope2d':              (False, False)},
+                 'this is a flooral model (python -m flooral...), or needs the code at the '
+                 'pre_restructure tag'),
+}
+LEGACY_TRAINING_KEYS = ('timings_steps',)
 
 
 def drop_legacy_keys(raw: dict[str, Any]) -> dict[str, Any]:
-    "*raw* without LEGACY_MODEL_KEYS and LEGACY_DECODER_KEYS in floorist model sections"
-    def drop(table: dict[str, Any], keys: dict[str, Any], where: str) -> dict[str, Any]:
+    "*raw* without the options of LEGACY_KEYS and LEGACY_TRAINING_KEYS"
+    def drop(table: dict[str, Any], keys: Legacy, where: str, hint: str) -> dict[str, Any]:
         table = dict(table)
-        for key, floorist_value in keys.items():
-            if key in table:
-                if floorist_value is not None and table[key] != floorist_value:
-                    raise ConfigError(f'{where}.{key} = {table[key]!r} is not Floorist; this is a '
-                                      f'flooral model (python -m flooral...), or needs the code '
-                                      f'at the pre_restructure tag')
-                del table[key]
+        for key, (now, then) in keys.items():
+            present = key in table
+            value = table.pop(key, then)
+            if now is not None and value != now:
+                raise ConfigError(f'{where}.{key} = {value!r}{"" if present else " (absent, its old default)"}: '
+                                  f'{hint}')
         return table
 
-    models = {}
-    for name, section_ in raw.get('models', {}).items():
-        if isinstance(section_, dict) and section_.get('type', 'floorist') == 'floorist':
-            section_ = drop(section_, LEGACY_MODEL_KEYS, f'models.{name}')
-            if isinstance(section_.get('decoder'), dict):
-                section_['decoder'] = drop(section_['decoder'], LEGACY_DECODER_KEYS, f'models.{name}.decoder')
-        models[name] = section_
-    return {**raw, 'models': models} if 'models' in raw else raw
+    raw = dict(raw)
+    if 'models' in raw:
+        models = {}
+        for name, section_ in raw['models'].items():
+            if isinstance(section_, dict) and section_.get('type', 'floorist') in LEGACY_KEYS:
+                model_keys, decoder_keys, hint = LEGACY_KEYS[section_.get('type', 'floorist')]
+                decoder = section_.get('decoder')
+                if not (set(model_keys) & set(section_) or
+                        isinstance(decoder, dict) and set(decoder_keys) & set(decoder)):
+                    models[name] = section_     # Not an old section
+                    continue
+                section_ = drop(section_, model_keys, f'models.{name}', hint)
+                # An old section without a decoder table had the old defaults.
+                if not isinstance(decoder, dict):
+                    drop({}, decoder_keys, f'models.{name}.decoder', hint)
+                else:
+                    section_ = {**section_, 'decoder': drop(section_['decoder'], decoder_keys,
+                                                            f'models.{name}.decoder', hint)}
+            models[name] = section_
+        raw['models'] = models
+    if 'trainings' in raw:
+        raw['trainings'] = {name: {k: v for k, v in section_.items() if k not in LEGACY_TRAINING_KEYS}
+                            if isinstance(section_, dict) else section_
+                            for name, section_ in raw['trainings'].items()}
+    return raw
 
 
 def load(path: str | Path | None = None, overrides: Iterable[tuple[str, Any]] = ()) -> Config:

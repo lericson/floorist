@@ -15,7 +15,7 @@ import torch
 from floorist.model.tokenize import NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP
 from floorist.hub import from_pretrained
 from floorist.predict import visible_segments
-from floorist.types import Batch, Example
+from lisa.types import Batch, Example
 
 model_dir, out, num, max_segs = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 paths = sys.argv[5:]
