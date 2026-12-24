@@ -23,7 +23,8 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/index.html`;
+// URL=https://... tests a deployed copy instead of this checkout.
+const url = process.env.URL ?? `http://127.0.0.1:${server.address().port}/index.html`;
 
 const browser = await puppeteer.launch({
   browser: 'firefox', headless: true, protocol: 'webDriverBiDi',
