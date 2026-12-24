@@ -2,7 +2,7 @@
 # Put onnxruntime-web next to the page, in vendor/onnxruntime-web/, so the page
 # does not load it from jsdelivr (where it is 15-30 MB per visitor).
 #
-# Usage: [REGISTRY=https://registry.npmjs.org] demo/tools/fetch_ort.sh
+# Usage: [REGISTRY=https://registry.npmjs.org] web/demo/tools/fetch_ort.sh
 #
 # REGISTRY is any npm registry; https://registry.npmmirror.com is fast in China.
 set -euo pipefail

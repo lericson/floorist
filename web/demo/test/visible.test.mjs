@@ -1,4 +1,4 @@
-// node demo/test/visible.test.mjs: the JS visible segments match Python's (golden_visible.json).
+// node web/demo/test/visible.test.mjs: the JS visible segments match Python's (golden_visible.json).
 import fs from 'node:fs';
 import {marchPixels, pixelsToXY, dedupe, splitAlong, visibleSegments} from '../js/visible.js';
 

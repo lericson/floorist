@@ -12,7 +12,7 @@ Research findings and the experiment plan are in `RESEARCH.md`.
       by role: data generation (`lisa`, annotation), datasets, models (one
       module per model), training, evaluation and export, with a small
       public API (`hub`, `predict`).
-- [ ] **One website tree.** `site/` (project page, lericson.se/floorist/) and
+- [x] (`web/`, `web/build.sh`) **One website tree.** `site/` (project page, lericson.se/floorist/) and
       `demo/` (lericson.se/floorist/demo/) are built and deployed separately,
       and deploying `site/` with `rsync --delete` would wipe the demo on the
       server. Merge them into one tree that mirrors the URLs (`web/`, with
@@ -136,8 +136,8 @@ train/test split by building.
 - [x] Hugging Face model repo `lericson/floorist` is public (2026-12-24), with
       the ONNX export in `onnx/` for the demo.
 - [x] (redeployed with the code link 2026-12-24) The demo at lericson.se/floorist/demo/ is built by
-      `demo/tools/build_site.sh` (model from the Hub, onnxruntime from
-      jsdelivr) and deployed to `~lericson/project_pages/floorist/demo/` on
+      `web/build.sh` (with the project page; model from the Hub, onnxruntime
+      from jsdelivr) and deployed to `~lericson/project_pages/floorist/` on
       moln. The deployed copy leaves out the "code" link while the GitHub
       repo is private: rebuild and redeploy when it goes public.
 

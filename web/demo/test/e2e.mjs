@@ -1,6 +1,6 @@
 // node test/e2e.mjs [wasm|webgpu]: open the demo in headless Firefox (puppeteer-core over
 // WebDriver BiDi), wait for the model, drive the robot, predict walls and
-// save a screenshot. Needs demo/model (python -m floorist.onnx_export demo/model)
+// save a screenshot. Needs web/demo/model (python -m floorist.onnx_export web/demo/model)
 // and Firefox; FIREFOX=/path/to/firefox overrides the default location.
 import http from 'node:http';
 import fs from 'node:fs';

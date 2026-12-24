@@ -128,9 +128,12 @@ No trained `flooral` model is published yet.
 python -m floorist.g2.evaluate --model=floorist --training.model_filename=model.pt ds/test
 ```
 
-`demo/` is a static web page that runs the model in the browser: drive a
-robot around a floor plan and predict the walls it has not seen yet. See
-`demo/README.md` to run it locally. `site/` is the project page.
+`web/` is the website, lericson.se/floorist/: the project page, and in
+`web/demo/` a static page that runs the model in the browser (drive a robot
+around a floor plan and predict the walls it has not seen yet; see
+`web/demo/README.md` to run it locally). `web/build.sh` builds it into
+`build/`, and `rsync -a --delete build/ moln:project_pages/floorist/` deploys
+it.
 
 ## Citation
 

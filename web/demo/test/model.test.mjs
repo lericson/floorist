@@ -1,7 +1,7 @@
 // node test/model.test.mjs [ONNX_DIR]: the JS pipeline (visible segments,
 // encoder, cached greedy decoding) gives PyTorch's greedy tokens
 // (golden_greedy.json). ONNX_DIR defaults to ../model, made with
-//   python -m floorist.onnx_export demo/model
+//   python -m floorist.onnx_export web/demo/model
 // Only an fp32 export (--dtype fp32) must match exactly; with weights stored
 // as int8 or fp16, greedy decoding may take another branch at a near-tie, so
 // the test then only requires most sequences to match.

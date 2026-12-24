@@ -10,15 +10,15 @@ model, through [onnxruntime-web](https://onnxruntime.ai/docs/get-started/with-ja
 ## Running it locally
 
 ```sh
-python -m floorist.onnx_export demo/model     # from lericson/floorist; or --model-from DIR
-demo/tools/fetch_ort.sh                       # optional: onnxruntime-web next to the page
-cd demo && python -m http.server 8000         # then open http://localhost:8000/
+python -m floorist.onnx_export web/demo/model     # from lericson/floorist; or --model-from DIR
+web/demo/tools/fetch_ort.sh                       # optional: onnxruntime-web next to the page
+cd web/demo && python -m http.server 8000     # then open http://localhost:8000/
 ```
 
 The page loads onnxruntime-web (15 MB for WebAssembly, 30 MB with WebGPU)
 from `vendor/onnxruntime-web/` if `tools/fetch_ort.sh` put it there, and from
 jsdelivr otherwise. `REGISTRY=https://registry.npmmirror.com
-demo/tools/fetch_ort.sh` downloads it from a mirror, which is much faster than
+web/demo/tools/fetch_ort.sh` downloads it from a mirror, which is much faster than
 jsdelivr in China.
 
 The page loads the model from `./model/` by default; `?model=URL` loads it from

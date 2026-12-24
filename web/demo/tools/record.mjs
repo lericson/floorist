@@ -1,5 +1,5 @@
 // node tools/record.mjs OUT_DIR: record the demo predicting walls, for the
-// project page. Serves this checkout (model from demo/model), drives the robot
+// project page. Serves this checkout (model from web/demo/model), drives the robot
 // a few steps in headless Firefox, presses Enter and saves canvas frames to
 // OUT_DIR/frame_NNNN.png while the walls stream in. Turn them into a video with
 //   ffmpeg -framerate 10 -i OUT_DIR/frame_%04d.png -vf "scale=600:-2" -pix_fmt yuv420p demo.mp4
