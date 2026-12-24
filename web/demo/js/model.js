@@ -49,7 +49,7 @@ export function toWebSegments(segments, kind) {
     start: {x: 1000*x0, y: -1000*y0}, end: {x: 1000*x1, y: -1000*y1}, kind}));
 }
 
-// top_p_logits of floorist/g2/sample.py for one row, in place: in the order of
+// top_p_logits of floorist/model/sample.py for one row, in place: in the order of
 // decreasing logits (ties by index), erase every logit whose preceding
 // probability mass exceeds p.
 //
@@ -126,7 +126,7 @@ export class FlooristModel {
   }
 
   // Sample a target token sequence (START, vertex tokens..., STOP) as
-  // floorist.g2.sample.sample does. greedy takes the most likely token
+  // floorist.model.sample.sample does. greedy takes the most likely token
   // instead (for testing). onStep(tokens) is called after each token.
   async sample(cross, {topP: p = 0.8, temp = null, minNumSegments = 1, maxNumSegments = null,
                        greedy = false, random = Math.random, onStep = null, yieldMs = 0} = {}) {
