@@ -143,8 +143,8 @@ cross-attention. It is one fixed definition (`flooral/config.py`), with
 Floorist's sizes in `[models.flooral]`, and uses floorist's trainer and tools:
 
 ```sh
-python -m flooral.train --model=flooral --training=overnight --dataset.validation_paths='["ds/test"]' ds/train
-python -m flooral.evaluate --model=flooral --training.model_filename=model.pt ds/test
+python -m flooral.train --training=overnight --dataset.validation_paths='["ds/test"]' ds/train
+python -m flooral.evaluate --training.model_filename=model.pt ds/test
 python -m flooral.hub --model=flooral --training.model_filename=model.pt OUT_DIR
 python -m flooral.onnx_export --model-from OUT_DIR web/demo/model
 ```
