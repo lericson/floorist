@@ -21,6 +21,15 @@ def flatinds(arr, shape):
     return out
 
 
+def segment_dist2(segments):
+    "Squared distance from the origin to each segment (N, 2, 2)"
+    a, b = segments[:, 0], segments[:, 1]
+    ab = b - a
+    t = (-(a*ab).sum(-1) / (ab*ab).sum(-1).clamp(min=1e-12)).clamp(0.0, 1.0)
+    p = a + t[:, None]*ab
+    return (p*p).sum(-1)
+
+
 TOK_STOP = 0
 TOK_START = 1
 NUM_CODE_TOKENS = 2
@@ -41,11 +50,12 @@ class VertexSequenceEncoder(nn.Module):
     scale:            torch.Tensor
     vertex_grid_size: torch.Tensor
 
-    def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False):
+    def __init__(self, scale, vertex_grid_size, *, canonical_endpoints=False, canonical_order=False):
         super().__init__()
         self.register_buffer('scale', torch.as_tensor(scale), persistent=False)
         self.register_buffer('vertex_grid_size', torch.as_tensor(np.array(vertex_grid_size)), persistent=False)
         self.canonical_endpoints = canonical_endpoints
+        self.canonical_order = canonical_order
         assert NUM_COORDS_PER_VERTEX == len(vertex_grid_size)
 
     def quantize(self, segments):
@@ -65,9 +75,12 @@ class VertexSequenceEncoder(nn.Module):
         assert num_verts_seg == NUM_VERTICES_PER_SEGMENT
         assert num_coords_vert == NUM_COORDS_PER_VERTEX
 
+        # Vertices in doubled coordinates around the grid center, so squared
+        # distances are exact in integers.
+        centered = 2*segments - (self.vertex_grid_size - 1)
+
         if self.canonical_endpoints:
-            # Squared distance from the grid center, exact in integers.
-            r2 = ((2*segments - (self.vertex_grid_size - 1))**2).sum(dim=-1)
+            r2 = (centered**2).sum(dim=-1)
 
         # Lose a dimension
         segments = flatinds(segments, self.vertex_grid_size)
@@ -77,6 +90,16 @@ class VertexSequenceEncoder(nn.Module):
             # function of the set of segments.
             swap = (r2[:, 1] < r2[:, 0]) | ((r2[:, 1] == r2[:, 0]) & (segments[:, 1] < segments[:, 0]))
             segments = torch.where(swap[:, None], segments.flip(-1), segments)
+
+        if self.canonical_order and len(segments):
+            # Segments by distance from the grid center to the segment, as in the
+            # data, but measured on the quantized vertices and with ties broken
+            # by vertex indices in this (possibly jittered) frame: the data's
+            # tie order comes from sub-cell positions the model never sees.
+            order = torch.argsort(segments[:, 1], stable=True)
+            order = order[torch.argsort(segments[order, 0], stable=True)]
+            order = order[torch.argsort(segment_dist2(centered.double())[order], stable=True)]
+            segments = segments[order]
 
         tokens       = torch.empty(2 + len(segments)*num_verts_seg,
                                    device=segments.device,
@@ -89,6 +112,9 @@ class VertexSequenceEncoder(nn.Module):
 
     def sequences(self, segments_list):
         "Same as [self(segs) for segs in segments_list], quantizing all at once"
+        if self.canonical_order:
+            # The order is per set of segments.
+            return [self(segs) for segs in segments_list]
         counts = [len(segs) for segs in segments_list]
         tokens = self(torch.cat(list(segments_list)))[1:-1]
         start  = tokens.new_tensor([TOK_START])
@@ -362,12 +388,13 @@ class SegmentsEmbedding(nn.Module):
         return self.sequence.scale
 
     def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, *,
-                 vertex_table=None, canonical_endpoints=False):
+                 vertex_table=None, canonical_endpoints=False, canonical_order=False):
 
         super().__init__()
 
         self.sequence          = VertexSequenceEncoder(scale, vertex_grid_size,
-                                                       canonical_endpoints=canonical_endpoints)
+                                                       canonical_endpoints=canonical_endpoints,
+                                                       canonical_order=canonical_order)
         self.quantize          = self.sequence.quantize
 
         self.decode            = VertexSequenceDecoder(scale, vertex_grid_size)

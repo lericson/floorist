@@ -410,7 +410,8 @@ def segment_embedding_from_config(cfg: FlooristConfig, *, device=None, dtype=Non
                                max_num_segments=cfg.max_num_segments_embed,
                                embed_dim=cfg.embed_dim,
                                vertex_table=vertex_table,
-                               canonical_endpoints=cfg.canonical_endpoints)
+                               canonical_endpoints=cfg.canonical_endpoints,
+                               canonical_order=cfg.canonical_order)
 
     return segemb
 

@@ -342,6 +342,12 @@ class FlooristConfig(ModelConfig):
     # on it. Nearer-first is applied after the jitter and is unchanged by it.
     canonical_endpoints: bool = False
 
+    # Re-sort segments when tokenizing: by distance from the robot on the
+    # quantized vertices, ties by vertex index. The data's distance order is
+    # computed before quantization, so ~19 % of adjacent target pairs are at
+    # equal distance on the vertex grid and in an order the model cannot see.
+    canonical_order: bool = False
+
     # Mask the context's STOP token and padding out of cross-attention.
     # Floorist did not: they are zero vectors, so every query also attends to
     # their many identical keys (the key bias), a sink whose weight grows with
