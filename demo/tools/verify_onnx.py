@@ -1,10 +1,13 @@
 """Compare an ONNX export (floorist.onnx_export) with the PyTorch model on test samples.
 
-Usage: verify_onnx.py ONNX_DIR NUM_SAMPLES [ARROW...]
+Usage: [MODEL=lericson/floorist] verify_onnx.py ONNX_DIR NUM_SAMPLES [ARROW...]
+
+MODEL is the PyTorch model, a Hub repo id or a floorist.hub directory.
 
 Teacher-forced, one decoder step per token as in the browser. Prints the
 largest log-probability difference and the test loss of both."""
 
+import os
 import sys
 import time
 
@@ -18,7 +21,7 @@ from floorist.onnx_export import context_tokens
 
 onnx_dir, num = sys.argv[1], int(sys.argv[2])
 paths = sys.argv[3:] or ['ds/test/A0043001_0510034691_Layout1.arrow', 'ds/test/A0043002_50057024.arrow']
-model, cfg = from_pretrained('/Users/lericson/devel/floorist-hf/model', device='cpu')
+model, cfg = from_pretrained(os.environ.get('MODEL', 'lericson/floorist'), device='cpu')
 opts = ort.SessionOptions()
 enc = ort.InferenceSession(f'{onnx_dir}/encoder.onnx', opts, providers=['CPUExecutionProvider'])
 dec = ort.InferenceSession(f'{onnx_dir}/decoder.onnx', opts, providers=['CPUExecutionProvider'])
