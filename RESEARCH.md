@@ -61,12 +61,17 @@ trained on it.
 
 - **The cost is in deciding where the next wall starts.** Given the first
   endpoint, the second is cheap.
-- **Endpoint order within a segment is arbitrary in the data** (51 % nearer
-  endpoint first; segments are sorted by distance, but not oriented). The
-  model predicts the orientation well, preferring the true first endpoint
-  91 % of the time, but still spends 0.32 bits per segment on it: 13.8 % of
-  the loss. Canonical orientation would remove that and make the sequence a
-  deterministic function of the wall set.
+- **Endpoint order within a segment is lexicographic in the data, but random in
+  training.** Endpoints are sorted by (x, y): 100 % of input segments and
+  84 % of targets (dedupe and splitting reverse some); nearer-first holds for
+  only ~50 %. But the training jitter (`g2/jitter.py`, the 8 symmetries of
+  the square) rotates and flips segments without re-sorting their endpoints,
+  so each sample's order follows one of 8 lexicographic rules, and the model
+  cannot tell which. The model still picks the true first endpoint 91 % of
+  the time, but spends 0.32 bits per segment on orientation: 13.8 % of the
+  loss. Canonical endpoints (nearer first, applied at tokenization after
+  jitter and unchanged by the symmetries) remove this in flooral;
+  re-sorting lexicographically after jitter would have fixed Floorist too.
 - **Dicing bounds every segment to one 6×6-vertex dicing cell** (max offset 6
   per axis in data; only 32 distinct offsets on an axis-aligned plan, (0, 6)
   and (6, 0) make up 45 %). But the model already knows: only 0.16 % of
