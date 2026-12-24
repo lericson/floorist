@@ -18,11 +18,11 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from . import config
-from .config import Config, FlooristConfig
+from floorist import config
+from floorist.config import Config, FlooristConfig
 
 if TYPE_CHECKING:
-    from .g2.model import AutoRegressiveModel
+    from floorist.g2.model import AutoRegressiveModel
 
 CONFIG_NAME  = 'config.json'
 WEIGHTS_NAME = 'model.safetensors'
@@ -48,7 +48,7 @@ def from_pretrained(name_or_path: str | Path, *, subfolder: str | None = None,
                     dtype=None) -> tuple[AutoRegressiveModel, Config]:
     "The model in eval mode and its config, from a directory or a Hub repository id"
     from safetensors.torch import load_model
-    from .g2.model import model_from_config
+    from floorist.g2.model import model_from_config
 
     path = Path(name_or_path) / (subfolder or '')
     if path.is_dir():
@@ -77,7 +77,7 @@ def from_pretrained(name_or_path: str | Path, *, subfolder: str | None = None,
 
 
 def main(args=None) -> None:
-    from .g2.model import model_from_config
+    from floorist.g2.model import model_from_config
     parser = argparse.ArgumentParser(description='Export training.model_filename to OUT_DIR '
                                      'in Hugging Face Hub layout.')
     parser.add_argument('out_dir', type=Path, metavar='OUT_DIR')

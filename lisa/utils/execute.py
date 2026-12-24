@@ -1,8 +1,7 @@
 import os
 from contextlib import nullcontext
 import warnings
-from concurrent.futures import (ProcessPoolExecutor, ThreadPoolExecutor,
-                                as_completed)
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 
 def tqdm(it, *a, **kw):

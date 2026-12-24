@@ -1,5 +1,5 @@
 import torch
-from ..types import Example
+from lisa.types import Example
 
 
 def rotate_image_coords(R, I, J):

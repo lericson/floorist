@@ -149,7 +149,7 @@ if __name__ == "__main__":
                               [0, 0, 0, 0, 0, 0]]],
                               dtype=torch.uint8)
 
-    from ..utils import print_arr
+    from lisa.utils import print_arr
     segments, non_null_mask = march(image)
     print_arr('image', image)
     print_arr('segments', segments)

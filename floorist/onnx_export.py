@@ -35,9 +35,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from .g2 import decoder as decoder_mod
-from .g2.embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START,
-                       TOK_STOP, SequenceEmbedding)
+from floorist.g2 import decoder as decoder_mod
+from floorist.g2.embed import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP, SequenceEmbedding)
 
 
 def embed_tokens(emb: SequenceEmbedding, tokens: torch.Tensor, *, embed_stop: bool = False) -> torch.Tensor:
@@ -227,8 +226,8 @@ def compress_weights(m, dtype: str, min_size: int = 4096) -> None:
 
 
 def demo_config(model, cfg) -> dict:
-    from .g2.annotate_ms import Grids
-    from .lisa.sampler import lidar_from_config
+    from lisa.annotate import Grids
+    from lisa.simulate.sampler import lidar_from_config
     lidar = lidar_from_config(cfg.sampler)
     Q, S = cfg.dataset.Q, cfg.dataset.S
     L = len(model.decoder.layers)
@@ -255,7 +254,7 @@ def demo_config(model, cfg) -> dict:
 
 
 def main(args=None) -> None:
-    from .hub import from_pretrained
+    from floorist.hub import from_pretrained
     parser = argparse.ArgumentParser(description='Export a model to ONNX for the browser demo.')
     parser.add_argument('out_dir', type=Path, metavar='OUT_DIR')
     parser.add_argument('--model-from', default='lericson/floorist',

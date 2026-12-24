@@ -30,7 +30,7 @@ dimension.
 `nearest_segments` (the walls near a pose in its grid frame) is not stored.
 It is recomputed from the walls and the pose by nearest_segments().
 
-Usage: python -m floorist.dataset {show,convert} ...
+Usage: python -m lisa.dataset {show,convert} ...
 """
 
 from __future__ import annotations
@@ -303,7 +303,7 @@ class Plan:
 
 def select_nearest(walls: np.ndarray, origin: np.ndarray, rotmat: np.ndarray, max_num: int) -> np.ndarray:
     "Walls in the grid frame at origin, rotmat, nearest first, at most max_num"
-    from .g2.segorder import order_segments
+    from lisa.annotate.segorder import order_segments
     near = (walls - origin) @ rotmat
     near = order_segments(near, order='distance')
     near = near[:max_num]
@@ -311,7 +311,7 @@ def select_nearest(walls: np.ndarray, origin: np.ndarray, rotmat: np.ndarray, ma
 
 
 def nearest_segments(plan: Plan, row: Mapping[str, np.ndarray]) -> np.ndarray:
-    "The nearest_segments that floorist.lisa used to store for *row*, float64"
+    "The nearest_segments that floorist.lisa (now lisa) used to store for *row*, float64"
     if plan.walls is None:
         raise ValueError(f'{plan.plan}: no walls stored, cannot compute nearest segments')
     return select_nearest(plan.walls, row['gridmap_origin'], row['gridmap_rotmat'],
@@ -441,7 +441,7 @@ def expand_paths(spec: Iterable[str | os.PathLike[str]]) -> list[Path]:
                 raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
             elif path.is_dir() and (path / 'index.json').exists():
                 raise ValueError(f'{path} is an old stackarrs dataset, convert it with '
-                                 f'python -m floorist.dataset convert')
+                                 f'python -m lisa.dataset convert')
             elif path.is_dir():
                 files = sorted(p for p in path.glob(f'*{SUFFIX}') if p.is_file())
                 if not files:
@@ -580,9 +580,9 @@ def _find_xml(dirpath: Path, fields, kth_dir: Path | None) -> Path | None:
 
 
 def plan_walls(xml: Path, cfg) -> np.ndarray:
-    "Wall segments of a floor plan, as floorist.lisa extracts them"
-    from . import floorplans_kth
-    from .lisa.sampler import Environment, lidar_from_config
+    "Wall segments of a floor plan, as lisa extracts them"
+    from lisa.floorplans import kth as floorplans_kth
+    from lisa.simulate.sampler import Environment, lidar_from_config
     env = Environment(floorplans_kth.load(xml), lidar_from_config(cfg.sampler), cfg.sampler)
     return env.segments
 
@@ -595,7 +595,7 @@ def convert(dirpath: Path, out_path: Path, cfg, *, kth_dir: Path | None, overwri
     """Convert stackarrs directory *dirpath* to dataset file *out_path*. Fields
     other than the base columns go to sidecars. Segments are kept as stored,
     not re-annotated."""
-    from .config import to_dict
+    from lisa.config import to_dict
 
     fields = _stackarrs_load(dirpath)
     slices0 = next(iter(fields.values()))[1]
@@ -622,7 +622,7 @@ def convert(dirpath: Path, out_path: Path, cfg, *, kth_dir: Path | None, overwri
     dataset_cfg.pop('paths', None)
     plan = Plan(plan=plan_name, source=str(xml) if xml else '', walls=walls,
                 config={'dataset': dataset_cfg, 'sampler': to_dict(cfg.sampler)},
-                created_by='floorist.dataset convert',
+                created_by='lisa.dataset convert',
                 extra={'converted_from': str(dirpath)})
 
     columns = schema_columns(cfg.dataset.image_shape)
@@ -682,7 +682,7 @@ def convert(dirpath: Path, out_path: Path, cfg, *, kth_dir: Path | None, overwri
 ###############################################################################
 
 def show(paths: Sequence[Path]) -> None:
-    from .utils import human_size
+    from lisa.utils import human_size
     total_rows = total_bytes = 0
     for path in expand_paths(paths):
         ds = Dataset(path)
@@ -702,7 +702,7 @@ def show(paths: Sequence[Path]) -> None:
     print(f'total {total_rows} rows in {human_size(total_bytes)}')
 
 
-_ap = argparse.ArgumentParser(prog='python -m floorist.dataset', description=__doc__.splitlines()[0])
+_ap = argparse.ArgumentParser(prog='python -m lisa.dataset', description=__doc__.splitlines()[0])
 _ap.add_argument('--debug', default=False, action='store_true')
 _ap_sub = _ap.add_subparsers(dest='command', required=True)
 
@@ -722,9 +722,9 @@ _ap_conv.add_argument('--force', '-f', default=False, action='store_true', help=
 
 
 def main(args=None) -> None:
-    from .config import parse_args
+    from lisa.config import parse_args
     cfg, ns = parse_args(args, parser=_ap)
-    # floorist/__init__.py has set up logging.
+    # lisa/__init__.py has set up logging.
     logging.root.setLevel(logging.DEBUG if ns.debug else logging.INFO)
 
     if ns.command == 'show':

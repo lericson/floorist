@@ -16,15 +16,15 @@ import torch
 from PIL import Image
 from tqdm import tqdm
 
-from ..config import CNNConfig, Config, parse_args
-from ..dataset import Dataset, sidecar_dir, write_sidecar
-from ..g2 import svg
-from ..g2.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
-from ..g2.marching_square import march_stack
-from ..lisa.located_grid import LocatedGrid
-from ..lisa.occupancy_grid import OccupancyGrid
+from floorist.config import CNNConfig, Config, parse_args
+from lisa.dataset import Dataset, sidecar_dir, write_sidecar
+from floorist.g2 import svg
+from floorist.g2.loader import ExampleRef, expand_dataset_spec, exrefs_to_batches_iter
+from lisa.annotate.marching_squares import march_stack
+from lisa.simulate.located_grid import LocatedGrid
+from lisa.simulate.occupancy_grid import OccupancyGrid
 from polylines import dedupe
-from ..types import MODALITY_FIELDS, Example, Modality
+from lisa.types import MODALITY_FIELDS, Example, Modality
 
 log = logging.getLogger(__package__)
 
@@ -93,7 +93,7 @@ def main() -> None:
 
     log.info('model name: %s', model_name)
 
-    from .model import cnn_from_config
+    from floorist.cnn.model import cnn_from_config
     model = cnn_from_config(cfg.model).to(device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device))
     model.eval()

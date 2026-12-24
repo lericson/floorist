@@ -9,7 +9,7 @@ pytest.importorskip('onnx')
 
 from floorist.g2.embed import TOK_START
 from floorist.onnx_export import context_tokens, export
-from floorist.types import Batch, Example
+from lisa.types import Batch, Example
 from test_decoder import random_contexts, tiny_model
 
 

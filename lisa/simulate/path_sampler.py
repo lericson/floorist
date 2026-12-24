@@ -4,18 +4,18 @@ import random
 import numpy as np
 from tqdm import tqdm
 
-from ..config import SamplerConfig
-from ..sample import extract_segments
-from ..sample import sample_valid_positions
-from ..sample import maximum_distance_subset
+from lisa.config import SamplerConfig
+from lisa.floorplans.sample import extract_segments
+from lisa.floorplans.sample import sample_valid_positions
+from lisa.floorplans.sample import maximum_distance_subset
 from polylines import trim_polyline
 from polylines import polyline_length
 from polylines import interpolate_polyline
 
-from ..utils import execute_many
-from . import bfs
-from .distgrid import distance_grid
-from .located_grid import LocatedGrid
+from lisa.utils import execute_many
+from lisa.simulate import bfs
+from lisa.simulate.distgrid import distance_grid
+from lisa.simulate.located_grid import LocatedGrid
 
 
 f'foo {bfs}'

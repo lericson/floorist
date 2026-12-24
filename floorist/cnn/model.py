@@ -6,9 +6,9 @@ from torch import nn
 from torch.nn import functional as F
 from torchvision.models._api import get_model, register_model
 
-from ..config import CNNConfig
-from ..g2 import model, vit
-from ..types import Batch, Loss
+from floorist.config import CNNConfig
+from floorist.g2 import model, vit
+from lisa.types import Batch, Loss
 
 
 class CNN(nn.Module):
@@ -100,7 +100,7 @@ def _decoder_from_config(cfg: CNNConfig, nbits) -> nn.Module:
     image_encoder = cfg.backbone
 
     if image_encoder == 'diy':
-        from .diy import MegaModel
+        from floorist.cnn.diy import MegaModel
         return MegaModel(nbits)
     elif image_encoder == 'diy_vit':
         assert cfg.vit is not None
@@ -115,10 +115,10 @@ def _decoder_from_config(cfg: CNNConfig, nbits) -> nn.Module:
                                  hidden_dim=cfg.vit.hidden_dim,
                                  dropout=cfg.vit.dropout)
     elif image_encoder == 'unet':
-        from .unet import UNet
+        from floorist.cnn.unet import UNet
         return UNet(nbits, 1)
     elif image_encoder == 'unet_fpn':
-        from .unet import UNetFPN
+        from floorist.cnn.unet import UNetFPN
         return UNetFPN(nbits, 1)
     else:
         if image_encoder == 'deeplab':

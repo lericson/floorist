@@ -3,8 +3,7 @@ import logging
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import (Iterable, Iterator, Literal, Mapping, TypeAlias, TypedDict,
-                    cast)
+from typing import Iterable, Iterator, Literal, Mapping, TypeAlias, TypedDict, cast
 
 import logcolor
 import numpy as np
@@ -13,13 +12,13 @@ from scipy import ndimage
 from scipy.cluster.vq import kmeans2
 from sklearn.cluster import DBSCAN
 
-from ..config import Config, DatasetConfig, parse_args
-from ..dataset import Dataset, write_sidecar
-from ..lisa.lidar import LIDAR, lidar_scan
-from ..lisa.occupancy_grid import OccupancyGrid, render_gridmap
+from floorist.config import Config, DatasetConfig, parse_args
+from lisa.dataset import Dataset, write_sidecar
+from lisa.simulate.lidar import LIDAR, lidar_scan
+from lisa.simulate.occupancy_grid import OccupancyGrid, render_gridmap
 from polylines import extend_segments, njit
-from ..types import ExampleItem
-from .loader import expand_dataset_spec
+from lisa.types import ExampleItem
+from floorist.g2.loader import expand_dataset_spec
 
 log = logging.getLogger(__name__)
 
@@ -382,7 +381,7 @@ def main():
 
     if args.only_test_set:
 
-        from .loader import split, exrefs_iter
+        from floorist.g2.loader import split, exrefs_iter
         exrefs = exrefs_iter(dataset_spec,
                              modalities=cfg.model.modalities,
                              embedding_scale=cfg.dataset.embedding_scale)
@@ -416,7 +415,7 @@ def main():
 
 def process_dir(dirpath: Path, args: argparse.Namespace, cfg: Config):
 
-    from floorist.lisa.sampler import lidar_from_config
+    from lisa.simulate.sampler import lidar_from_config
     lidar = lidar_from_config(cfg.sampler)
 
     force, key_prefix, keys = args.force, args.key_prefix, args.keys

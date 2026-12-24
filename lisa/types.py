@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import Field, dataclass, field, fields
-from typing import (Any, ClassVar, Collection, Generic, Iterable, Iterator,
-                    Literal, Mapping, Protocol, TypeAlias, TypedDict, TypeVar)
+from typing import (Any, ClassVar, Collection, Generic, Iterable, Iterator, Literal, Mapping, Protocol, TypeAlias, TypedDict, TypeVar)
 
 import numpy as np
 import torch
@@ -22,7 +21,7 @@ MODALITY_FIELDS: dict[Modality, str] = {'target_segments':  'predict_segments',
                                         'context_gridmap':  'gridmap_cells'}
 
 
-# A row of a dataset (see floorist.dataset), plus nearest_segments if added
+# A row of a dataset (see lisa.dataset), plus nearest_segments if added
 class ExampleItem(TypedDict, total=False):
     item_num:         np.integer
     gridmap_cells:    np.ndarray[Any, np.dtype[np.integer]]

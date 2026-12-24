@@ -3,8 +3,8 @@ from warnings import warn
 import numpy as np
 
 from polylines import njit, rasterize_segs
-from .distgrid import dilate2d
-from .located_grid import LocatedGrid
+from lisa.simulate.distgrid import dilate2d
+from lisa.simulate.located_grid import LocatedGrid
 
 
 class OccupancyGrid(LocatedGrid):
@@ -196,7 +196,7 @@ def render_gridmap(scans,
 
 
 if __name__ == "__main__":
-    from .lidar import LIDAR, lidar_scan
+    from lisa.simulate.lidar import LIDAR, lidar_scan
     walls = np.array([[[4.5, 0.0], [0.0, 4.5]]])
     lidar = LIDAR(num_points=1_000, r_max=5.0)
     scan = lidar_scan(lidar, walls, 0.0, 0.0)

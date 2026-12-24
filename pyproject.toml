@@ -41,17 +41,14 @@ Repository = "https://github.com/lericson/floorist"
 Paper = "https://lericson.se/papers/Ericson_2024_Floorist.pdf"
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "polylines"]
+testpaths = ["tests", "polylines", "lisa"]
 
 [tool.setuptools]
 py-modules = ["numpy_madvise"]
 
 [tool.setuptools.packages.find]
-include = ["polylines*", "floorist*"]
+include = ["polylines*", "lisa*", "floorist*"]
 exclude = ["*.tests", "*.tests.*"]
-
-[tool.setuptools.package-data]
-floorist = ["configs/*.toml"]
 
 [tool.ty.src]
 include = ["floorist", "tests"]

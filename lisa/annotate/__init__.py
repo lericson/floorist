@@ -9,16 +9,15 @@ import numpy as np
 import pyarrow as pa
 import torch
 
-from ..config import Config, DatasetConfig, parse_args
-from ..dataset import (ColumnSpec, Dataset, Plan, Writer, expand_paths,
-                       from_arrow, nearest_segments, to_arrow)
-from ..lisa.located_grid import LocatedGrid
-from ..lisa.occupancy_grid import OccupancyGrid
+from lisa.config import Config, DatasetConfig, parse_args
+from lisa.dataset import (ColumnSpec, Dataset, Plan, Writer, expand_paths, from_arrow, nearest_segments, to_arrow)
+from lisa.simulate.located_grid import LocatedGrid
+from lisa.simulate.occupancy_grid import OccupancyGrid
 from polylines import dedupe, sort_vertices, split_along, unit_grid
-from ..types import MODALITY_FIELDS
-from ..utils import arguments_in_traceback, divisible
-from .marching_square import march
-from .segorder import order_segments
+from lisa.types import MODALITY_FIELDS
+from lisa.utils import arguments_in_traceback, divisible
+from lisa.annotate.marching_squares import march
+from lisa.annotate.segorder import order_segments
 
 log = logging.getLogger(__name__)
 
@@ -169,7 +168,7 @@ _ap.add_argument('paths', nargs='+', help='Dataset files, directories or globs')
 
 
 def process_file(path: Path, out_path: Path, grids: Grids, cfg: Config, device='cpu'):
-    from ..config import to_dict
+    from lisa.config import to_dict
 
     ds   = Dataset(path, sidecars=False)
     plan = ds.plan
@@ -182,7 +181,7 @@ def process_file(path: Path, out_path: Path, grids: Grids, cfg: Config, device='
     # nearest_segments() uses the stored config, since it decided the data.
     new_plan = replace(plan, uuid=Plan(plan='', source='', walls=None).uuid,
                        config=dict(plan.config, dataset=dataset_cfg),
-                       created_by='floorist.g2.annotate_ms')
+                       created_by='lisa.annotate')
 
     batches = ds.record_batches()
     if sys.stdout.isatty():
@@ -228,7 +227,7 @@ def test_item_num(path, grids: Grids, item_num, device='cpu'):
 @torch.no_grad()
 def main(args=None):
     cfg, args = parse_args(args, parser=_ap)
-    # floorist/__init__.py has set up logging.
+    # lisa/__init__.py has set up logging.
     logging.root.setLevel(logging.DEBUG if args.debug else logging.INFO)
 
     grids = Grids.from_dataset(cfg.dataset)

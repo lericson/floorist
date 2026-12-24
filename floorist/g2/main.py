@@ -14,16 +14,16 @@ from typing import Iterable, Mapping, SupportsFloat
 
 import numpy as np
 import torch
-from floorist.utils import divisible
+from lisa.utils import divisible
 from torch import optim
 from tqdm import tqdm
 
-from ..config import CNNConfig, FlooristConfig, parse_args
-from ..types import Batch, Example, Modality
-from . import svg, ts
-from .loader import batch_iters_from_config, expand_dataset_spec
-from .print_module_tree import print_module_tree
-from .sample import sample
+from floorist.config import CNNConfig, FlooristConfig, parse_args
+from lisa.types import Batch, Example, Modality
+from floorist.g2 import svg, ts
+from floorist.g2.loader import batch_iters_from_config, expand_dataset_spec
+from floorist.g2.print_module_tree import print_module_tree
+from floorist.g2.sample import sample
 
 log = logging.getLogger(__package__)
 
@@ -96,7 +96,7 @@ def _sample_segments(model, batch: Batch, filename: str, *, dataset_scale, max_n
 
 def _sample_gridmaps(model, batch: Batch[torch.Tensor], filename: str) -> None:
 
-    from ..lisa.occupancy_grid import OccupancyGrid
+    from lisa.simulate.occupancy_grid import OccupancyGrid
 
     outputs = model.autoencode(batch.contexts)
     probs = torch.sigmoid(outputs)[..., 0, :, :]
@@ -176,11 +176,11 @@ def main(args=None) -> None:
 
     target_modality: Modality
     if isinstance(cfg.model, FlooristConfig):
-        from .model import model_from_config
+        from floorist.g2.model import model_from_config
         target_modality = 'target_segments'
         model = model_from_config(cfg.model, device=device, dtype=dtype)
     elif isinstance(cfg.model, CNNConfig):
-        from ..cnn.model import cnn_from_config
+        from floorist.cnn.model import cnn_from_config
         target_modality = 'target_gridmap'
         model = cnn_from_config(cfg.model).to(device=device, dtype=dtype)
     else:

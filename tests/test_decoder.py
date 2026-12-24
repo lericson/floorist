@@ -15,7 +15,7 @@ from floorist.g2.decoder import RZTXDecoderLayer
 from floorist.g2.embed import NUM_CODE_TOKENS, TOK_START
 from floorist.g2.model import model_from_config
 from floorist.g2.sample import sample
-from floorist.types import Batch
+from lisa.types import Batch
 
 TINY = [('model.embed_dim', 32),
         ('model.max_num_segments_embed', 40),

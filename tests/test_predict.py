@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from floorist.lisa.occupancy_grid import OccupancyGrid
+from lisa.simulate.occupancy_grid import OccupancyGrid
 from floorist.predict import predict, visible_segments
 from test_decoder import tiny_model
 

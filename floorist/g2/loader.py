@@ -4,18 +4,17 @@ import logging
 import random
 from itertools import islice
 from pathlib import Path
-from typing import (Any, Collection, Iterable, Iterator, Literal, MutableSequence,
-                    TypeAlias, TypeVar, overload)
+from typing import (Any, Collection, Iterable, Iterator, Literal, MutableSequence, TypeAlias, TypeVar, overload)
 
 import numpy as np
 import numpy_madvise
 import torch
 
-from ..config import Config
-from ..dataset import Dataset, expand_paths
+from floorist.config import Config
+from lisa.dataset import Dataset, expand_paths
 from polylines import njit
-from ..types import MODALITY_FIELDS, Batch, Example, Modality
-from .jitter import jitter
+from lisa.types import MODALITY_FIELDS, Batch, Example, Modality
+from floorist.g2.jitter import jitter
 
 log = logging.getLogger(__package__)
 

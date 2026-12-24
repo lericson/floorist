@@ -4,7 +4,7 @@ import numpy as np
 
 from polylines import rasterize_segs
 from polylines import njit
-from .located_grid import LocatedGrid
+from lisa.simulate.located_grid import LocatedGrid
 
 
 def dilate2d(grid: np.ndarray, *, func=np.add) -> np.ndarray:

@@ -7,12 +7,10 @@ import torch
 from torch import nn
 from torch.nn.parameter import Parameter
 
-from ..config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
-from ..types import Batch, Loss, Modality
-from . import decoder
-from .embed import (NUM_CODE_TOKENS, TOK_STOP,
-                    FourierVertexTable, SegmentsEmbedding,
-                    StructuredVertexTable)
+from floorist.config import DecoderConfig, FlooralConfig, FlooristConfig, ViTConfig
+from lisa.types import Batch, Loss, Modality
+from floorist.g2 import decoder
+from floorist.g2.embed import (NUM_CODE_TOKENS, TOK_STOP, FourierVertexTable, SegmentsEmbedding, StructuredVertexTable)
 
 
 def meshgrid_ranges(*ranges, indexing='ij', device=None, dtype=None, **kw):
@@ -53,7 +51,7 @@ class ViTEncoder(nn.Module):
                  num_layers=12, num_heads=12, hidden_dim=3072,
                  dropout=0.1, re_zero=True, device=None, dtype=None):
         super().__init__()
-        from . import vit
+        from floorist.g2 import vit
         emb = vit.PatchEmbedding(image_size, patch_size, channels, embed_dim)
         self.patch_embedding = emb
         self.encoder = vit.Transformer(num_layers, embed_dim, num_heads,
@@ -69,7 +67,7 @@ class ViTEncoder(nn.Module):
 
 def encoder_from_config(cfg: FlooristConfig) -> nn.Module:
 
-    from ..lisa.occupancy_grid import OccupancyGrid
+    from lisa.simulate.occupancy_grid import OccupancyGrid
 
     assert cfg.image_shape is not None
     enc = cfg.image_encoder

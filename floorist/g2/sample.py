@@ -1,7 +1,7 @@
 import torch
 
-from ..utils import divisible
-from .embed import TOK_STOP, TOK_START, NUM_VERTICES_PER_SEGMENT, NUM_COORDS_PER_VERTEX
+from lisa.utils import divisible
+from floorist.g2.embed import TOK_STOP, TOK_START, NUM_VERTICES_PER_SEGMENT, NUM_COORDS_PER_VERTEX
 
 
 def top_p_logits(logits: torch.Tensor, top_p: float) -> torch.Tensor:

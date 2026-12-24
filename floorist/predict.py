@@ -18,14 +18,13 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from .config import Config
-from .types import Batch, Example
+from floorist.config import Config
+from lisa.types import Batch, Example
 
 
 def visible_segments(gridmap, cfg: Config) -> np.ndarray:
     "The wall segments visible in *gridmap*, as the model expects them (nearest first)"
-    from .g2.annotate_ms import (Grids, LocatedGrid, dedupe, order_segments,
-                                 recover_all, sort_vertices, split_along)
+    from lisa.annotate import (Grids, LocatedGrid, dedupe, order_segments, recover_all, sort_vertices, split_along)
     cells = torch.as_tensor(np.asarray(gridmap, dtype=np.uint8))
     scale = np.broadcast_to(cfg.dataset.dataset_scale, (2,)).astype(np.float64)
     dice_grid = Grids.from_dataset(cfg.dataset).dice_grid
@@ -45,7 +44,7 @@ def predict(model, cfg: Config, gridmap, segments=None, *, num_samples: int = 1,
             max_num_segments: int | None = None) -> list[np.ndarray]:
     """*num_samples* sampled sets of unseen wall segments for one occupancy
     grid. *segments* are the visible walls, computed from *gridmap* if None."""
-    from .g2.sample import sample
+    from floorist.g2.sample import sample
     device = next(model.parameters()).device
     if segments is None:
         segments = visible_segments(gridmap, cfg)

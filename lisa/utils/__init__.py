@@ -1,16 +1,9 @@
 import numpy as np
 
-from .tee import Tee
-from .unload import unload_modules
 from .execute import execute_seq
 from .execute import execute_many
 from .kv_heapq import KVHeapQ
-from .split_pct import split_pct
-from .zip_named import zip_named
 from .args_in_tb import arguments_in_traceback
-
-
-# Just needs to register overloads
 
 
 def implies(p, q):
@@ -44,9 +37,8 @@ def print_arr(*args, axis=Ellipsis):
         print('min, max:', arr.min(axis=axis), arr.max(axis=axis))
 
 
-__all__ = ['KVHeapQ', 'Tee', 'divisible', 'execute_many', 'execute_seq',
-           'implies', 'print_arr', 'split_pct', 'statstr', 'unload_modules',
-           'zip_named', 'arguments_in_traceback']
+__all__ = ['KVHeapQ', 'divisible', 'execute_many', 'execute_seq',
+           'implies', 'print_arr', 'statstr', 'arguments_in_traceback', 'human_size']
 
 
 def human_size(n) -> str:

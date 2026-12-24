@@ -9,12 +9,8 @@ from warnings import warn
 import numpy as np
 from scipy.spatial import distance_matrix
 
-from .floorplans import FloorPlan, lines_to_path
-from polylines import (cut_segments, dedupe, distance_lines_points,
-                        find_outlines, graph_to_segments, merge_nearby_points,
-                        njit, path_to_polylines, project_lines_points,
-                        segments_to_graph, segments_view, split_along,
-                        polylines_to_path, split_segments, trim_stitch)
+from lisa.floorplans import FloorPlan, lines_to_path
+from polylines import (cut_segments, dedupe, distance_lines_points, find_outlines, graph_to_segments, merge_nearby_points, njit, path_to_polylines, project_lines_points, segments_to_graph, segments_view, split_along, polylines_to_path, split_segments, trim_stitch)
 
 log = logging.getLogger(__name__)
 

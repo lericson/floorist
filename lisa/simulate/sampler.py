@@ -14,13 +14,14 @@ from typing import TypeAlias
 import numpy as np
 from scipy.spatial import KDTree
 
-from .. import floorplans, floorplans_kth
-from ..config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict
-from ..dataset import SUFFIX, Plan, Writer, schema_columns, select_nearest
+from lisa import floorplans
+from lisa.floorplans import kth as floorplans_kth
+from lisa.config import Config, DatasetConfig, SamplerConfig, parse_args, to_dict
+from lisa.dataset import SUFFIX, Plan, Writer, schema_columns, select_nearest
 from polylines import dedupe, distance_lines_points, extend_segments, njit
-from ..utils.execute import default_max_workers, execute_ordered
-from .lidar import LIDAR, LIDARScan, lidar_scan
-from .occupancy_grid import OccupancyGrid, render_gridmap
+from lisa.utils.execute import default_max_workers, execute_ordered
+from lisa.simulate.lidar import LIDAR, LIDARScan, lidar_scan
+from lisa.simulate.occupancy_grid import OccupancyGrid, render_gridmap
 
 Position: TypeAlias = np.ndarray
 PointCloud: TypeAlias = np.ndarray
@@ -38,7 +39,7 @@ class Environment:
     def __post_init__(self):
         if self.floorplan is None:
             return
-        from ..sample import extract_segments
+        from lisa.floorplans.sample import extract_segments
         extract = extract_segments(self.floorplan, transparency=True,
                                    cluster_points_dist=self.sampler.cluster_points_dist,
                                    trim_min_cost=self.sampler.trim_min_cost,
@@ -161,7 +162,7 @@ def samples_iter(env, path, dataset: DatasetConfig):
 
 def path_columns(env, path, dataset: DatasetConfig) -> dict[str, list]:
     "Annotated samples along *path*, as columns of per-sample arrays"
-    from ..g2.annotate_ms import Grids, annotate
+    from lisa.annotate import Grids, annotate
 
     samples = list(samples_iter(env, path, dataset))
     if not samples:
@@ -205,12 +206,12 @@ def lidar_from_config(cfg: SamplerConfig) -> LIDAR:
 
 def main():
     cfg, args = parse_args(parser=_ap)
-    cfg.save('config_sampler.toml', header='Resolved config of floorist.lisa')
+    cfg.save('config_sampler.toml', header='Resolved config of lisa')
 
     floorplans = floorplans_kth.load_all(args.filenames)
 
     if args.single:
-        from floorist.utils.execute import force_single
+        from lisa.utils.execute import force_single
         force_single()
 
     lidar = lidar_from_config(cfg.sampler)
@@ -248,7 +249,7 @@ def load_paths(filename: Path) -> list[np.ndarray]:
 
 
 def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
-    from .path_sampler import sample_paths
+    from lisa.simulate.path_sampler import sample_paths
 
     out_path = args.output_dir / f'{plan_name(floorplan)}{SUFFIX}'
     if not args.force and out_path.exists():
@@ -281,7 +282,7 @@ def process_floorplan(args, cfg: Config, floorplan, lidar, pool):
     dataset_cfg.pop('paths', None)
     plan = Plan(plan=plan_name(floorplan), source=str(floorplan.filepath), walls=env.segments,
                 config={'dataset': dataset_cfg, 'sampler': to_dict(cfg.sampler)},
-                created_by='floorist.lisa', extra={'seed': args.seed})
+                created_by='lisa', extra={'seed': args.seed})
 
     log.info(f'generating data from {len(paths)} sampled paths')
     jobs = [(path_columns, env, path, cfg.dataset) for path in paths]

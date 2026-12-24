@@ -11,9 +11,8 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from ..config import FlooristConfig, parse_args
-from .loader import (expand_dataset_spec, exrefs_iter, exrefs_to_batches_iter,
-                     modality_fields)
+from floorist.config import FlooristConfig, parse_args
+from floorist.g2.loader import (expand_dataset_spec, exrefs_iter, exrefs_to_batches_iter, modality_fields)
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +32,7 @@ def main(args=None) -> None:
     if not isinstance(cfg.model, FlooristConfig):
         parser.error(f'model {cfg.global_.model} is not a floorist model')
 
-    from .model import model_from_config
+    from floorist.g2.model import model_from_config
     model = model_from_config(cfg.model, device=cfg.device, dtype=cfg.dtype)
     model.load_state_dict(torch.load(cfg.training.model_filename, map_location=cfg.device), strict=True)
     model.eval()

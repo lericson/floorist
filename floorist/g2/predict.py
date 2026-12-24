@@ -12,13 +12,12 @@ import torch
 import torch.backends.cuda
 from tqdm import tqdm
 
-from ..config import Config, FlooristConfig, parse_args
-from ..dataset import Dataset, sidecar_dir, write_sidecar
-from ..types import MODALITY_FIELDS, Example
-from . import svg
-from .loader import (expand_dataset_spec, exrefs_to_batches_iter,
-                     segments_within_range)
-from .sample import sample
+from floorist.config import Config, FlooristConfig, parse_args
+from lisa.dataset import Dataset, sidecar_dir, write_sidecar
+from lisa.types import MODALITY_FIELDS, Example
+from floorist.g2 import svg
+from floorist.g2.loader import expand_dataset_spec, exrefs_to_batches_iter, segments_within_range
+from floorist.g2.sample import sample
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +62,7 @@ def main(args=None) -> None:
 
     log.info('model name: %s', model_name)
 
-    from .model import model_from_config
+    from floorist.g2.model import model_from_config
     model = model_from_config(cfg.model, device=device, dtype=dtype)
     model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
     model.eval()

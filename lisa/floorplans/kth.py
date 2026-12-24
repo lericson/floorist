@@ -6,7 +6,7 @@ from typing import List, Callable, TypeVar
 
 import numpy as np
 
-from .floorplans import FloorPlan, Line, Space, show_all
+from lisa.floorplans import FloorPlan, Line, Space, show_all
 
 log = logging.getLogger(__name__)
 T = TypeVar('T')

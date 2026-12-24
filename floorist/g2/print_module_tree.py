@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from ..utils import human_size
+from lisa.utils import human_size
 
 
 def _visit_module(module, name):

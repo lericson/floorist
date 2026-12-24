@@ -10,15 +10,15 @@
 # plans that have none (the published test paths are in this format).
 #
 # OVERRIDES are config overrides such as --dataset=kth_30m or --device=cpu,
-# passed to floorist.lisa. For example:
+# passed to lisa. For example:
 #   ./make_dataset.sh ds/kth_floorplans ds/dataset_15x15_121x121
 #   ./make_dataset.sh ds/kth_floorplans ds/dataset_30x30_121x121 --dataset=kth_30m
 #
-# floorist.lisa simulates a robot with a LIDAR driving along sampled paths in
+# lisa simulates a robot with a LIDAR driving along sampled paths in
 # each floor plan. For each pose it renders an occupancy grid, recovers input
-# segments from it with marching squares (floorist.g2.annotate_ms), and finds
+# segments from it with marching squares (lisa.annotate), and finds
 # the wall segments to predict. Each floor plan becomes one Arrow file,
-# OUT_DIR/<building>_<plan>.arrow (see floorist/dataset.py). Logs and the
+# OUT_DIR/<building>_<plan>.arrow (see lisa/dataset.py). Logs and the
 # resolved config go in OUT_DIR.logs.
 
 set -euo pipefail
@@ -63,5 +63,5 @@ out_dir="$(realpath "$out_dir")"
 log_dir="$out_dir.logs"
 mkdir -p "$log_dir"
 
-(cd "$log_dir" && "$python" -m floorist.lisa --seed="${SEED:-0}" -o "$out_dir" ${opts[@]+"${opts[@]}"} "${xmls[@]}")
+(cd "$log_dir" && "$python" -m lisa --seed="${SEED:-0}" -o "$out_dir" ${opts[@]+"${opts[@]}"} "${xmls[@]}")
 echo "wrote $(find "$out_dir" -maxdepth 1 -name '*.arrow' | wc -l | tr -d ' ') dataset files to $out_dir"

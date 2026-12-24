@@ -7,9 +7,9 @@ from typing import Iterable, cast
 import numpy as np
 import torch
 
-from ..dataset import Dataset, expand_paths, write_sidecar
+from lisa.dataset import Dataset, expand_paths, write_sidecar
 from polylines import rasterize_segs
-from ..types import ExampleItem
+from lisa.types import ExampleItem
 
 log = logging.getLogger(__package__)
 
@@ -91,7 +91,7 @@ def test_item_num(dirpath, item_num, *, overwrite=None) -> None:
     print('  a) Show differences between target and context gridmap')
     print('  b) Show target gridmap and segments overlaid')
     if input('Choose [ab] ') != 'b':
-        from ..lisa.occupancy_grid import OccupancyGrid
+        from lisa.simulate.occupancy_grid import OccupancyGrid
         occupied_target = (im == 0)
         occupied_gridmap = (item['gridmap_cells'] & OccupancyGrid.OCCUPIED) > 0
 
