@@ -460,6 +460,39 @@ the mask on, otherwise identical to `flooral_mask`; 8.6 h):
 - Still 0.38 bits from the pretrained Floorist's 1.116 after ~2 % of its
   training examples, and still improving at the end.
 
+## Spiral order (2026-12-25)
+
+The radial key above still hops across the robot: segments at nearly the same
+distance are usually on opposite sides, so consecutive first endpoints were 36
+cells apart on average (median 27). Flooral's vertex key is now the vertex's
+rank along a square spiral out from the robot (ring max(|u|, |v|), each ring
+walked counter-clockwise from +u; `flooral.tokenize.spiral_rank`), which
+halves that: mean 18 cells, median 6 (one dicing tile), with 56 % of steps
+within 6 cells against 28 %. Same rule otherwise: endpoints by key, segments by
+their endpoints' keys. `runs/night/spiral_order.html` draws both orders on a
+test sample and over the grid.
+
+**Trained** (`runs/night/flooral_spiral`, commit 85f8acb, the same recipe and
+data as `flooral_corder`; 10.7 h):
+
+| Examples seen | 6 k | 18 k | 36 k | 48 k | 54 k | 60 k | 72 k | 84 k | full test set |
+|---|---|---|---|---|---|---|---|---|---|
+| radial order (`flooral_corder`) | 4.28 | 2.76 | 2.11 | 1.81 | 1.70 | 1.64 | 1.54 | 1.52 | 1.497 bits, 77.1 % |
+| spiral order | 3.87 | 2.67 | 1.87 | 1.65 | 1.62 | 1.48 | 1.40 | 1.37 | **1.348 bits, 79.3 %** |
+
+- **The spiral is 0.15 bits/token better on the full test set** (2.2 points of
+  accuracy), ahead at every validation but one early one (12 k examples: 3.20
+  vs 3.13); together with canonical order, 0.39
+  bits better than the data's order (1.734).
+- Unlike the radial run, this gain is not order entropy removed: both orders are
+  deterministic functions of the wall set. The spiral is simply easier to
+  continue, since the next segment is usually next to the last one.
+- Now 0.23 bits from the pretrained Floorist's 1.116, after ~2 % of its
+  training examples, and still improving at the end.
+- The run took 10.7 h against the radial run's 8.6 h for the same steps;
+  the order costs nothing per step (a table lookup), and the slowdown was not
+  investigated.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
