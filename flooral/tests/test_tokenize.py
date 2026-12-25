@@ -2,7 +2,9 @@
 
 import torch
 
-from flooral.tokenize import NUM_CODE_TOKENS, VertexSequenceDecoder, VertexSequenceEncoder
+import numpy as np
+
+from flooral.tokenize import NUM_CODE_TOKENS, VertexSequenceDecoder, VertexSequenceEncoder, spiral_rank
 from floorist.model.tokenize import VertexSequenceEncoder as FlooristVertexSequenceEncoder
 
 SCALE = torch.tensor([15.0, 15.0])
@@ -25,10 +27,20 @@ def test_order_does_not_depend_on_input_order():
 
 
 def vertex_keys(tokens):
-    "(squared radius, index) as one integer, per vertex token"
-    v = tokens - NUM_CODE_TOKENS
-    i, j = v // 121, v % 121
-    return ((2*i - 120)**2 + (2*j - 120)**2)*121*121 + v
+    "The spiral rank of each vertex token"
+    return torch.as_tensor(spiral_rank((121, 121)))[tokens - NUM_CODE_TOKENS]
+
+
+def test_spiral_is_a_walk_between_neighbours():
+    "Ranks are a permutation starting at the center, and consecutive ranks are adjacent vertices"
+    rank = spiral_rank((121, 121))
+    assert sorted(rank.tolist()) == list(range(121*121))
+    order = np.argsort(rank)
+    i, j = order // 121, order % 121
+    assert (i[0], j[0]) == (60, 60)
+    assert np.max(np.maximum(np.abs(np.diff(i)), np.abs(np.diff(j)))) == 1
+    ring = np.maximum(np.abs(i - 60), np.abs(j - 60))
+    assert np.all(np.diff(ring) >= 0)
 
 
 def test_segments_sorted_by_vertex_keys():

@@ -2,6 +2,26 @@
 // loop of floorist/model/sample.py, and decoding tokens to wall segments.
 // The graphs come from `python -m floorist.onnx_export`.
 
+// Each vertex's rank along a square spiral out from the grid centre, by
+// row-major index: ring max(|u|, |v|) first, then the counter-clockwise angle
+// from +u, as flooral.tokenize.spiral_rank.
+const spiralRanks = new Map();
+export function spiralRank(Q) {
+  if (spiralRanks.has(Q)) return spiralRanks.get(Q);
+  const c = (Q - 1)/2, verts = [];
+  for (let a = 0; a < Q; a++) for (let b = 0; b < Q; b++) {
+    const u = a - c, v = b - c;
+    let angle = Math.atan2(v, u);
+    if (angle < 0) angle += 2*Math.PI;
+    verts.push({index: a*Q + b, ring: Math.max(Math.abs(u), Math.abs(v)), angle});
+  }
+  verts.sort((p, q) => p.ring - q.ring || p.angle - q.angle);
+  const rank = new Int32Array(Q*Q);
+  verts.forEach((p, r) => { rank[p.index] = r; });
+  spiralRanks.set(Q, rank);
+  return rank;
+}
+
 // Segments in metres -> the encoder's context_tokens (START, vertices, STOP,
 // then STOP padding), as VertexSequenceEncoder does in float32.
 export function contextTokens(segments, cfg) {
@@ -11,9 +31,11 @@ export function contextTokens(segments, cfg) {
   const index = (x) => Math.trunc(Math.fround(Math.fround(Math.fround(x) + half)*perMetre));
   const tokens = new BigInt64Array(T).fill(BigInt(tok_stop));
   tokens[0] = BigInt(tok_start);
-  // Flooral's vertex key: squared distance from the centre, then the vertex
-  // index; endpoints by key, and with canonical_order segments by their keys.
-  const key = ([x, y]) => ((2*index(x) - (Q - 1))**2 + (2*index(y) - (Q - 1))**2)*Q*Q + index(x)*Q + index(y);
+  // Flooral's vertex key: the rank along a square spiral out from the centre
+  // (flooral/tokenize.py spiral_rank); endpoints by key, and with
+  // canonical_order segments by their keys.
+  const rank = spiralRank(Q);
+  const key = ([x, y]) => rank[index(x)*Q + index(y)];
   let segs = segments.slice(0, maxSegs).map((seg) => {
     const verts = seg.map(([x, y]) => index(x)*Q + index(y));
     const keys = seg.map(key);

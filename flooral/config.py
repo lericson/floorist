@@ -25,8 +25,9 @@ class FlooralConfig(ModelConfig):
     """Floorist's architecture with these changes:
 
     - Each segment's endpoint with the smaller vertex key first, and segments
-      sorted by their endpoints' keys, where a vertex's key is its squared
-      distance from the robot, then its row-major index. The data's segments
+      sorted by their endpoints' keys, where a vertex's key is its rank along
+      a square spiral out from the robot (ring by ring, each walked
+      counter-clockwise), so consecutive segments are mostly neighbours. The data's segments
       are in distance order computed before quantization, and the training
       jitter rotates and flips endpoints without re-sorting them; Floorist
       spends a good part of its loss on orders it cannot see.
