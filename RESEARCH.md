@@ -493,6 +493,27 @@ data as `flooral_corder`; 10.7 h):
   the order costs nothing per step (a table lookup), and the slowdown was not
   investigated.
 
+**Continued to 60,000 batches** (`runs/night/flooral_spiral_60k`, 2026-12-26;
+`--training.resume` from the 30k run with `--training.training_steps=60000`,
+13.8 h). The cosine schedule is recomputed over the new length, so the rate
+jumped from 3e-5 back to 1.65e-4 (a warm restart) and decayed to 3e-5 again:
+
+| Examples seen | 90 k (30k end) | 96 k | 108 k | 120 k | 132 k | 144 k | 156 k | 174 k | full test set |
+|---|---|---|---|---|---|---|---|---|---|
+| validation bits | 1.36 | 1.42 | 1.33 | 1.32 | 1.26 | 1.21 | 1.19 | 1.20 | **1.191 bits, 81.5 %** |
+
+- **0.16 bits/token better than at 30k** on the full test set (1.348 → 1.191),
+  2.2 points of accuracy (79.3 → 81.5 %).
+- The restart cost one bad validation (1.42 at 96 k examples) and was back
+  below the 30k model's 1.36 by 108 k (6,000 batches after it).
+- Now 0.08 bits from the pretrained Floorist (1.116 bits, 82.1 %), and 0.6
+  points of accuracy, after ~4 % of its training examples. Validation was
+  flat over the last 6,000 batches (1.19–1.20) as the rate reached its floor.
+- Samples are not Floorist-quality yet, by eye: they still put walls in space the
+  robot saw as free, which the per-token loss barely registers.
+- Continuing to 120,000 batches (`runs/night/flooral_spiral_120k`, another warm
+  restart, to about 2e-4).
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
