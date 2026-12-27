@@ -602,8 +602,33 @@ Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
 learning rate for the new baseline (5e-4: 2.85 bits), per-layer ablation of
 the pretrained Floorist (every layer used, see above).
 
-1. **Longer run** of the new baseline on the M1 (e.g. 20,000 optimizer steps
-   overnight × a few nights, with `--training.resume`) to see where it
-   plateaus compared to the pretrained Floorist's 1.16 bits on test data.
-2. **Full training** on a real GPU (Berzelius, or rented), after making the
+Longer runs: done (120k batches, 1.057 bits, below Floorist's 1.116), but see
+"Sample quality": the loss no longer tracks what matters.
+
+1. **Make Flooral use the occupancy grid.** Candidates, cheapest first:
+   - *Grid only* (running, `runs/night/flooral_gridonly`): no visible walls,
+     30k batches. Does this architecture learn the grid at all once the
+     shortcut is gone? Compare its free-space share and ViT gates with
+     Flooral 30k.
+   - *ViT gates open*: `--model.re_zero=false` starts every gate at 1 (the
+     ViT's alphas and the decoder's gates; the decoder becomes a standard
+     pre-norm transformer). Tests whether the zero-initialized ViT is the
+     trap: with α = 0 the ViT layers get no gradient, so the image tokens stay
+     a linear patch embedding the decoder learns to ignore.
+   - *Visible-wall dropout*: drop the visible walls (all, or a random subset)
+     for a share of training examples, so the grid must carry the
+     prediction sometimes; keeps both inputs at test time.
+   - *Decoder normalization*: Floorist's decoder renormalizes the residual
+     stream before every sublayer, Flooral's is pre-norm; this may change how
+     much gradient reaches the memory (image tokens get 10× less than segment
+     tokens in Flooral, the reverse in Floorist). An A/B if the above don't
+     settle it.
+   - *Visible-wall embedding*: Floorist's learned per-vertex table vs
+     Flooral's Fourier features; the latter may make the walls too easy an
+     input.
+2. **Validate on samples, not just loss.** Add the free-space share (and
+   precision/recall against the true walls) of a few validation samples to
+   loss.csv, so a run shows whether its samples improve; the scripts in
+   `runs/night/sample_quality/` are the starting point.
+3. **Full training** on a real GPU (Berzelius, or rented), after making the
    CUDA path fast (bf16 autocast, `torch.compile`).
