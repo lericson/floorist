@@ -265,12 +265,14 @@ class AutoRegressiveModel(nn.Module):
         seq_inds   = torch.arange(int(lens.sum()), device=nlls.device) - torch.repeat_interleave(starts, lens)
         tok_inds   = torch.concat(targets)
         assert batch_inds.device == seq_inds.device == tok_inds.device
-        nll = scale * torch.mean(nlls[batch_inds, seq_inds, tok_inds])
+        tok_nlls = scale * nlls[batch_inds, seq_inds, tok_inds]
+        nll = torch.mean(tok_nlls)
 
         mles = nlls[batch_inds, seq_inds].argmin(dim=-1)
         accuracy = torch.mean((mles == tok_inds).float())
 
-        return Loss(nll=nll, accuracy=accuracy)
+        return Loss(nll=nll, accuracy=accuracy, token_nll=tok_nlls.detach(),
+                    token_pos=seq_inds, token_ids=tok_inds)
 
     # Constants that old checkpoints hold as parameters; now non-persistent buffers.
     _obsolete_keys = ('mask', 'ind_i', 'ind_j', 'num_vertex_tokens')

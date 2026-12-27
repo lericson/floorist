@@ -12,7 +12,7 @@ from flooral.model import model_from_config
 from floorist import config
 from floorist.model.sample import sample
 from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_START
-from floorist.train import VAL_METRICS_FIELDS, sample_segments, write_val_metrics
+from floorist.train import VAL_METRICS_FIELDS, load_prefixed, sample_segments, write_val_metrics
 from lisa.types import Batch, Example
 
 TINY = [('model.embed_dim', 32),
@@ -188,12 +188,32 @@ def test_validation_metrics(tmp_path):
     batches = [Batch.from_examples(examples), Batch.from_examples(examples[::-1])]
     out = tmp_path/'val_metrics.csv'
     torch.manual_seed(0)
-    write_val_metrics(0, m, cfg, batches, append=False, filename=str(out))
-    write_val_metrics(10, m, cfg, batches, append=True, filename=str(out))
+    losses = [m.loss(b) for b in batches]
+    write_val_metrics(0, m, cfg, batches, losses, append=False, filename=str(out))
+    write_val_metrics(10, m, cfg, batches, losses, append=True, filename=str(out))
     header, *rows = out.read_text().splitlines()
     assert header.split(',') == list(VAL_METRICS_FIELDS)
     assert [r.split(',')[0] for r in rows] == ['0', '10']
     row = dict(zip(header.split(','), rows[0].split(',')))
     assert float(row['lv_blank_grid']) > 0
+    # The role losses average back to the validation loss (equal-length batches).
+    n = {'first': 3, 'second': 3, 'stop': 1}
+    mean = sum(n[r]*float(row[f'bits_{r}']) for r in n)/7
+    assert mean == pytest.approx(np.mean([loss.nll.item() for loss in losses]), rel=1e-4)
     assert 0 <= float(row['precision']) <= 1 and float(row['walls']) <= 4
     assert row['target_walls'] == '3.0'
+
+
+def test_load_prefixed():
+    a, _ = tiny_model(seed=0)
+    b, _ = tiny_model(seed=1)
+    state, before = a.state_dict(), {k: v.clone() for k, v in b.state_dict().items()}
+    load_prefixed(b, state, 'image_encoder.')
+    for k, v in b.state_dict().items():
+        assert torch.equal(v, state[k] if k.startswith('image_encoder.') else before[k]), k
+    assert not torch.equal(before['image_encoder.1.patch_embedding.proj.weight'],
+                           state['image_encoder.1.patch_embedding.proj.weight'])
+    with pytest.raises(ValueError, match='not in the file'):
+        load_prefixed(b, {k: v for k, v in state.items() if 'patch_embedding' not in k}, 'image_encoder.')
+    with pytest.raises(ValueError, match='no weights'):
+        load_prefixed(b, state, 'nonexistent.')

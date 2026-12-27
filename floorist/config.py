@@ -77,6 +77,10 @@ class TrainingConfig:
     # Initialize the model from these weights (a state dict file), e.g. a
     # pretrained model. Loaded strictly; empty for random initialization.
     init_from:        str  = ''
+    # Load only the weights whose names start with this from init_from (e.g.
+    # "image_encoder." for another model's image encoder); every such weight
+    # of the model must be in the file. Empty loads all of them.
+    init_from_prefix: str  = ''
 
     # Continue the run from model_filename and the optimizer state and step in
     # checkpoint.pt next to it.

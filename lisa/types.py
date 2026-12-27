@@ -181,3 +181,9 @@ class Batch(Generic[ArrayTypeA]):
 class Loss:
     nll:      torch.Tensor
     accuracy: torch.Tensor
+    # Per target token, flattened over the batch (detached): its loss in the
+    # unit of nll, its position in its sequence (0 is the first token after
+    # START) and its id. None from losses that are not over token sequences.
+    token_nll: torch.Tensor | None = None
+    token_pos: torch.Tensor | None = None
+    token_ids: torch.Tensor | None = None

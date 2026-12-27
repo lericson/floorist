@@ -190,12 +190,14 @@ class FlooralModel(nn.Module):
         batch_inds = torch.repeat_interleave(torch.arange(len(seqs), device=nlls.device), lens)
         seq_inds   = torch.arange(int(lens.sum()), device=nlls.device) - torch.repeat_interleave(starts, lens)
         tok_inds   = torch.concat(targets)
-        nll = scale * torch.mean(nlls[batch_inds, seq_inds, tok_inds])
+        tok_nlls = scale * nlls[batch_inds, seq_inds, tok_inds]
+        nll = torch.mean(tok_nlls)
 
         mles = nlls[batch_inds, seq_inds].argmin(dim=-1)
         accuracy = torch.mean((mles == tok_inds).float())
 
-        return Loss(nll=nll, accuracy=accuracy)
+        return Loss(nll=nll, accuracy=accuracy, token_nll=tok_nlls.detach(),
+                    token_pos=seq_inds, token_ids=tok_inds)
 
 
 class VertexProjection(nn.Module):

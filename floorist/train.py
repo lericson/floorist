@@ -26,6 +26,7 @@ from floorist import ts
 from floorist.loader import batch_iters_from_config, expand_dataset_spec
 from floorist.print_module_tree import print_module_tree
 from floorist.model.sample import sample
+from floorist.model.tokenize import TOK_STOP
 from floorist import sample_metrics
 
 log = logging.getLogger(__package__)
@@ -184,26 +185,55 @@ def sample_measures(model, batch: Batch, cfg: Config) -> list[dict[str, float]]:
             for ex, w in zip(examples, walls)]
 
 
-VAL_METRICS_FIELDS = ('step', 'lv_blank_grid', *sample_metrics.FIELDS)
+ROLES = ('first', 'second', 'stop')
 
 
-def write_val_metrics(step: int, model, cfg: Config, batches: list, *, append: bool,
+def role_losses(losses) -> dict[str, float]:
+    """Mean loss of the target tokens by role: a wall's first endpoint, its
+    second endpoint, and STOP; None without per-token losses"""
+    if not losses or losses[0].token_nll is None:
+        return {f'bits_{r}': None for r in ROLES}
+    nll = torch.concat([loss.token_nll for loss in losses])
+    pos = torch.concat([loss.token_pos for loss in losses])
+    ids = torch.concat([loss.token_ids for loss in losses])
+    role = torch.where(ids == TOK_STOP, 2, pos % 2)
+    return {f'bits_{r}': nll[role == k].mean().item() if bool((role == k).any()) else None
+            for k, r in enumerate(ROLES)}
+
+
+VAL_METRICS_FIELDS = ('step', 'lv_blank_grid', *(f'bits_{r}' for r in ROLES), *sample_metrics.FIELDS)
+
+
+def write_val_metrics(step: int, model, cfg: Config, batches: list, losses: list, *, append: bool,
                       filename: str = 'val_metrics.csv') -> None:
     """Add a row of what the loss does not see to *filename*: the validation
-    loss with the occupancy grid blanked, and the mean sample measures of the
-    first training.num_metric_batches of *batches*."""
+    loss by token role (*losses* are those of *batches*), the validation loss
+    with the occupancy grid blanked, and the mean sample measures of the first
+    training.num_metric_batches of *batches*."""
     if 'target_segments' not in cfg.model.modalities:
         return
+    roles = role_losses(losses)
     lv_blank = blank_grid_loss(model, batches) if 'context_gridmap' in cfg.model.modalities else None
     measures = [m for batch in tqdm(batches[:cfg.training.num_metric_batches], desc='val samples', leave=False)
                 for m in sample_measures(model, batch, cfg)]
     means = sample_metrics.mean(measures) if measures else {}
-    vals = [step, lv_blank, *(means.get(k) for k in sample_metrics.FIELDS)]
+    vals = [step, lv_blank, *roles.values(), *(means.get(k) for k in sample_metrics.FIELDS)]
     new = not append or not Path(filename).exists()
     with open(filename, 'w' if new else 'a', encoding='utf-8') as f:
         if new:
             print(','.join(VAL_METRICS_FIELDS), file=f)
         print(','.join('' if v is None or v != v else str(v) for v in vals), file=f)
+
+
+def load_prefixed(model, state: Mapping[str, torch.Tensor], prefix: str) -> None:
+    """Load the weights of *model* whose names start with *prefix* from
+    *state*, which must have them all, with the same shapes; leave the rest"""
+    own = [k for k in model.state_dict() if k.startswith(prefix)]
+    if not own:
+        raise ValueError(f'the model has no weights under {prefix!r}')
+    if missing := [k for k in own if k not in state]:
+        raise ValueError(f'not in the file: {", ".join(missing)}')
+    model.load_state_dict({k: state[k] for k in own}, strict=False)
 
 
 def lr_factor_fn(training):
@@ -268,8 +298,13 @@ def main(args=None) -> None:
         raise ValueError('init_from and resume are mutually exclusive')
 
     if training.init_from:
-        log.info('initializing model from %s', training.init_from)
-        model.load_state_dict(torch.load(training.init_from, map_location=device), strict=True)
+        log.info('initializing model from %s%s', training.init_from,
+                 f' ({training.init_from_prefix}*)' if training.init_from_prefix else '')
+        state = torch.load(training.init_from, map_location=device)
+        if training.init_from_prefix:
+            load_prefixed(model, state, training.init_from_prefix)
+        else:
+            model.load_state_dict(state, strict=True)
 
     if training.dump_parameters:
         print_module_tree(model, max_depth=30)
@@ -335,7 +370,7 @@ def main(args=None) -> None:
                 losses = [model.loss(batch) for batch in tqdm(val_batches, desc='val', leave=False)]
                 lv = lv(np.mean([loss.nll.item()      for loss in losses]))
                 av = av(np.mean([loss.accuracy.item() for loss in losses]))
-                write_val_metrics(step, model, cfg, val_batches, append=0 < step)
+                write_val_metrics(step, model, cfg, val_batches, losses, append=0 < step)
 
         if divisible(step, sample_steps):
             with evaled(model):
