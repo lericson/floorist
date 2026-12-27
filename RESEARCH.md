@@ -511,8 +511,24 @@ jumped from 3e-5 back to 1.65e-4 (a warm restart) and decayed to 3e-5 again:
   flat over the last 6,000 batches (1.19–1.20) as the rate reached its floor.
 - Samples are not Floorist-quality yet, by eye: they still put walls in space the
   robot saw as free, which the per-token loss barely registers.
-- Continuing to 120,000 batches (`runs/night/flooral_spiral_120k`, another warm
-  restart, to about 2e-4).
+
+**Continued to 120,000 batches** (`runs/night/flooral_spiral_120k`, 2026-12-26/27;
+resumed from the 60k model with `--training.training_steps=120000`, 16.3 h).
+Another warm restart: the rate went from 3e-5 to 1.66e-4 and decayed to 3e-5
+again.
+
+| Examples seen | 180 k (60k end) | 186 k | 210 k | 240 k | 270 k | 300 k | 330 k | 354 k | full test set |
+|---|---|---|---|---|---|---|---|---|---|
+| validation bits | 1.18 | 1.26 | 1.25 | 1.19 | 1.11 | 1.09 | 1.05 | 1.04 | **1.057 bits, 83.3 %** |
+
+- **Better than the pretrained Floorist on the test set**, by its own measure:
+  1.057 against 1.116 bits/token and 83.3 against 82.1 % accuracy, after
+  ~8 % of its training examples; 0.13 bits better than at 60k.
+- This restart took longer to recover: validation was back below the 60k
+  model's level after ~18,000 batches (at 78k), against ~6,000 last time.
+- Still improving at the end (1.05 → 1.04 over the last 8,000 batches).
+- **But the samples look much worse than Floorist's** (the user, by eye):
+  lower loss does not give better floor plans. See "Sample quality" below.
 
 ## Plan
 
