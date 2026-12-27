@@ -51,6 +51,12 @@ class TrainingConfig:
     num_sample_batches:   int
     num_validate_batches: int
 
+    # At each validation, also sample this many validation batches and log
+    # what the loss does not see (floorist.sample_metrics: walls in free
+    # space, precision, recall) to val_metrics.csv, next to the validation
+    # loss with the occupancy grid blanked. 0 logs only the latter.
+    num_metric_batches:   int = 0
+
     # Learning rate schedule over optimizer steps: linear warmup, then
     # 'constant' or 'cosine' decay to min_lr_ratio*learning_rate at the end.
     lr_schedule:          str   = 'constant'

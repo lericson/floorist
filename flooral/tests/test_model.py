@@ -12,7 +12,7 @@ from flooral.model import model_from_config
 from floorist import config
 from floorist.model.sample import sample
 from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_START
-from floorist.train import sample_segments
+from floorist.train import VAL_METRICS_FIELDS, sample_segments, write_val_metrics
 from lisa.types import Batch, Example
 
 TINY = [('model.embed_dim', 32),
@@ -177,3 +177,23 @@ def test_legacy_keys():
     del old['decoder']
     with pytest.raises(config.ConfigError, match='layer'):
         config.resolve(tables)
+
+
+def test_validation_metrics(tmp_path):
+    m, cfg = tiny_model(overrides=[('model.max_num_segments_embed', 4), ('training.num_metric_batches', 1)])
+    ctx = random_contexts(cfg, 2, num_segments=3)
+    examples = [Example(context=Example.Modalities(image=im, segments=segs),
+                        target=Example.Modalities(segments=segs))
+                for im, segs in zip(ctx.image, ctx.segments)]
+    batches = [Batch.from_examples(examples), Batch.from_examples(examples[::-1])]
+    out = tmp_path/'val_metrics.csv'
+    torch.manual_seed(0)
+    write_val_metrics(0, m, cfg, batches, append=False, filename=str(out))
+    write_val_metrics(10, m, cfg, batches, append=True, filename=str(out))
+    header, *rows = out.read_text().splitlines()
+    assert header.split(',') == list(VAL_METRICS_FIELDS)
+    assert [r.split(',')[0] for r in rows] == ['0', '10']
+    row = dict(zip(header.split(','), rows[0].split(',')))
+    assert float(row['lv_blank_grid']) > 0
+    assert 0 <= float(row['precision']) <= 1 and float(row['walls']) <= 4
+    assert row['target_walls'] == '3.0'

@@ -26,6 +26,7 @@ from floorist import ts
 from floorist.loader import batch_iters_from_config, expand_dataset_spec
 from floorist.print_module_tree import print_module_tree
 from floorist.model.sample import sample
+from floorist import sample_metrics
 
 log = logging.getLogger(__package__)
 
@@ -157,6 +158,54 @@ def build_model(cfg: Config) -> tuple[Any, ModelKind]:
     return kind.build(cfg.model, device=cfg.device, dtype=cfg.dtype), kind
 
 
+@torch.no_grad()
+def blank_grid_loss(model, batches) -> float:
+    "Mean loss over *batches* with every occupancy grid blanked (all UNKNOWN)"
+    nlls = []
+    for batch in batches:
+        image = batch.contexts.image
+        batch.contexts.image = [torch.zeros_like(im) for im in image]
+        try:
+            nlls.append(model.loss(batch).nll.item())
+        finally:
+            batch.contexts.image = image
+    return float(np.mean(nlls))
+
+
+@torch.no_grad()
+def sample_measures(model, batch: Batch, cfg: Config) -> list[dict[str, float]]:
+    "floorist.sample_metrics.measure of one sample per example in *batch*"
+    walls = sample(model, batch.contexts, max_num_segments=getattr(cfg.model, 'max_num_segments_embed'))
+    if hasattr(model.decoder, 'reset_cache'):
+        model.decoder.reset_cache()
+    examples = [ex.numpy(force=True) for ex in batch.unzip()]
+    return [sample_metrics.measure(w.numpy(force=True), ex.target.segments, ex.context.image,
+                                   cfg.dataset.dataset_scale)
+            for ex, w in zip(examples, walls)]
+
+
+VAL_METRICS_FIELDS = ('step', 'lv_blank_grid', *sample_metrics.FIELDS)
+
+
+def write_val_metrics(step: int, model, cfg: Config, batches: list, *, append: bool,
+                      filename: str = 'val_metrics.csv') -> None:
+    """Add a row of what the loss does not see to *filename*: the validation
+    loss with the occupancy grid blanked, and the mean sample measures of the
+    first training.num_metric_batches of *batches*."""
+    if 'target_segments' not in cfg.model.modalities:
+        return
+    lv_blank = blank_grid_loss(model, batches) if 'context_gridmap' in cfg.model.modalities else None
+    measures = [m for batch in tqdm(batches[:cfg.training.num_metric_batches], desc='val samples', leave=False)
+                for m in sample_measures(model, batch, cfg)]
+    means = sample_metrics.mean(measures) if measures else {}
+    vals = [step, lv_blank, *(means.get(k) for k in sample_metrics.FIELDS)]
+    new = not append or not Path(filename).exists()
+    with open(filename, 'w' if new else 'a', encoding='utf-8') as f:
+        if new:
+            print(','.join(VAL_METRICS_FIELDS), file=f)
+        print(','.join('' if v is None or v != v else str(v) for v in vals), file=f)
+
+
 def lr_factor_fn(training):
     "Learning rate factor as a function of the optimizer step"
     total = max(1, training.training_steps // training.accumulate_steps)
@@ -282,10 +331,11 @@ def main(args=None) -> None:
 
         if divisible(step, validate_steps):
             with evaled(model):
-                losses = [model.loss(next(validate_batches))
-                          for i in tqdm(range(num_validate_batches), desc='val', leave=False)]
+                val_batches = [next(validate_batches) for i in range(num_validate_batches)]
+                losses = [model.loss(batch) for batch in tqdm(val_batches, desc='val', leave=False)]
                 lv = lv(np.mean([loss.nll.item()      for loss in losses]))
                 av = av(np.mean([loss.accuracy.item() for loss in losses]))
+                write_val_metrics(step, model, cfg, val_batches, append=0 < step)
 
         if divisible(step, sample_steps):
             with evaled(model):
