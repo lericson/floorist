@@ -110,9 +110,6 @@ class FlooralModel(nn.Module):
         if isinstance(contexts, tuple):
             return contexts
 
-        if contexts.sequence is None:
-            contexts.sequence = self.context_segemb.sequences(contexts.segments)
-
         tokens, pad = [], []
 
         if 'context_gridmap' in self.modalities:
@@ -121,6 +118,8 @@ class FlooralModel(nn.Module):
             pad.append(torch.zeros(tokens[-1].shape[:2], dtype=torch.bool, device=tokens[-1].device))
 
         if 'context_segments' in self.modalities:
+            if contexts.sequence is None:
+                contexts.sequence = self.context_segemb.sequences(contexts.segments)
             tokens.append(self.context_segemb.forward_batch(contexts.sequence, embed_stop=True))
             seqs = nn.utils.rnn.pad_sequence(list(contexts.sequence), batch_first=True,
                                              padding_value=TOK_STOP)

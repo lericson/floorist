@@ -115,6 +115,18 @@ def test_sampling():
     assert all(s.shape[1:] == (2, 2) and len(s) <= 4 for s in segments)
 
 
+def test_grid_only_model():
+    # Without context_segments the contexts carry no segments at all.
+    m, cfg = tiny_model(overrides=[('model.modalities', ['context_gridmap', 'target_segments'])])
+    contexts = random_contexts(cfg, 2)
+    contexts.segments = None
+    with torch.no_grad():
+        logits = m.logits(contexts, random_tokens(m, 2, 9))
+        segments = sample(m, contexts, max_num_segments=4)
+    assert logits.shape[0] == 2 and torch.all(torch.isfinite(logits[:, :9]))
+    assert len(segments) == 2
+
+
 def test_constants_are_not_parameters():
     m, _ = tiny_model()
     for key in m.state_dict():
