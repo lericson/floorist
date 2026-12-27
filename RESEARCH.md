@@ -595,6 +595,38 @@ Floorist trained on ~13× more examples. Next: train Flooral on the grid alone
 shortcut is gone; then, if so, a way to keep both inputs, e.g. dropping the
 visible walls at random during training, or starting the ViT's gates open.
 
+**Grid only** (`runs/night/flooral_gridonly`, 30k batches, 2026-12-27;
+`--model.modalities=["context_gridmap", "target_segments"]`, no visible walls;
+the first run to log `val_metrics.csv`): if the visible walls were a shortcut
+that starved the image path, Flooral should learn the grid without them. It
+does not, or barely:
+
+| batch | 2k | 10k | 18k | 24k | 28k |
+|---|---|---|---|---|---|
+| validation bits | 3.95 | 2.04 | 1.72 | 1.62 | 1.58 |
+| cost of blanking the grid | +0.004 | +0.018 | +0.062 | +0.090 | +0.100 |
+
+- Full test set 1.577 bits/token, 76.3 % (Flooral with walls at the same
+  budget: 1.348, 79.3 %).
+- Samples (same 60 contexts × 3): 26.0 % of the wall length in free space,
+  precision 23.5 %, recall 13.3 % (Flooral 30k: 16.4 / 38.2 / 29.2;
+  Floorist: 3.8 / 64.9 / 48.0).
+- Its ViT's ReZero gates ended at |α| ≤ 0.006: the encoder layers stayed off,
+  as in the runs with walls.
+- With nothing but the grid, and barely using it, it still reaches 1.58 bits:
+  most of what Flooral learns in 30k batches is the sequence prior (typical
+  wall layouts in spiral order), not the scene. Floorist, too, scores 1.98
+  bits with its grid blanked.
+
+So the visible walls are not what keeps Flooral from the grid: its image path
+learns very slowly whatever else it gets (the grid's worth grew to +0.1 bits,
+against Floorist's +0.86). Next (running, `runs/night/flooral_vitinit`):
+Flooral with both inputs and its image encoder initialized from Floorist's
+trained ViT (`--training.init_from_prefix=image_encoder.`, gates open from
+the start). If it then uses the grid, training the encoder from scratch is
+the bottleneck (zero-initialized gates; pretraining or open gates fix it); if
+it still ignores the grid, the problem is in how the decoder reads the memory.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
@@ -606,10 +638,10 @@ Longer runs: done (120k batches, 1.057 bits, below Floorist's 1.116), but see
 "Sample quality": the loss no longer tracks what matters.
 
 1. **Make Flooral use the occupancy grid.** Candidates, cheapest first:
-   - *Grid only* (running, `runs/night/flooral_gridonly`): no visible walls,
-     30k batches. Does this architecture learn the grid at all once the
-     shortcut is gone? Compare its free-space share and ViT gates with
-     Flooral 30k.
+   - *Grid only*: done, see "Sample quality": the image path learns very
+     slowly even without the visible walls.
+   - *Floorist's ViT* (running, `runs/night/flooral_vitinit`): Flooral with
+     its image encoder initialized from Floorist's trained one.
    - *ViT gates open*: `--model.re_zero=false` starts every gate at 1 (the
      ViT's alphas and the decoder's gates; the decoder becomes a standard
      pre-norm transformer). Tests whether the zero-initialized ViT is the
