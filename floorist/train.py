@@ -217,6 +217,9 @@ def write_val_metrics(step: int, model, cfg: Config, batches: list, losses: list
     measures = [m for batch in tqdm(batches[:cfg.training.num_metric_batches], desc='val samples', leave=False)
                 for m in sample_measures(model, batch, cfg)]
     means = sample_metrics.mean(measures) if measures else {}
+    # Sampling runs long sequences; on MPS its cached buffers can crowd out training.
+    if measures and torch.backends.mps.is_available():
+        torch.mps.empty_cache()
     vals = [step, lv_blank, *roles.values(), *(means.get(k) for k in sample_metrics.FIELDS)]
     new = not append or not Path(filename).exists()
     with open(filename, 'w' if new else 'a', encoding='utf-8') as f:
