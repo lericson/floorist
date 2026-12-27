@@ -530,6 +530,71 @@ again.
 - **But the samples look much worse than Floorist's** (the user, by eye):
   lower loss does not give better floor plans. See "Sample quality" below.
 
+## Sample quality: Flooral ignores the occupancy grid (2026-12-27)
+
+The 120k spiral model beats the pretrained Floorist on test loss (1.057
+against 1.116 bits/token), but its samples look much worse: walls through
+space the robot saw as free. Scripts and outputs in
+`runs/night/sample_quality/`; the side-by-side page is
+`runs/night/sample_quality/samples.html`.
+
+**Not the sampler.** Flooral samples with its key/value cache, which the loss
+never exercises; but the cached log-probabilities match a full uncached pass
+to 3e-5 (`check_cache.py`). Both models use the same sampler and settings
+(top-p 0.8).
+
+**Measured on samples** (`sample_metrics.py`: 60 test contexts × 3 samples,
+the same contexts for every model; precision and recall of sampled against
+true unseen walls within two grid cells):
+
+| | Floorist | Flooral 30k | 60k | 120k |
+|---|---|---|---|---|
+| sampled wall length in seen-free cells (true walls: 2.3 %) | **3.8 %** | 16.4 % | 16.2 % | 14.2 % |
+| precision | **64.9 %** | 38.2 % | 43.2 % | 46.0 % |
+| recall | **48.0 %** | 29.2 % | 32.4 % | 32.9 % |
+
+Flooral puts four times as much wall in free space, and 90,000 more batches
+(test loss 1.35 → 1.06) barely change that. Floorist finds Flooral's samples
+very unlikely (7.7 bits/token), while Flooral finds Floorist's about as likely
+as its own (0.92 against 0.71; `free_running.py`).
+
+**Cause: Flooral does not use the grid** (`grid_reliance.py`, 800 test
+examples, teacher-forced bits/token of the true walls):
+
+| | real grid | grid blanked (all unknown) | visible walls removed |
+|---|---|---|---|
+| Floorist | 1.119 | 1.981 (+0.86) | 1.136 (+0.02) |
+| Flooral 30k | 1.353 | 1.356 (+0.003) | 1.822 (+0.47) |
+| Flooral 120k | 1.060 | 1.067 (+0.007) | 1.640 (+0.58) |
+
+The two models solve the task from opposite inputs: Floorist from the grid,
+ignoring the visible walls; Flooral from the visible walls, ignoring the grid.
+The visible walls are extracted from the grid, so for the loss the grid adds
+little beyond them, except where the robot saw free space, i.e. where walls
+are *not*. That is a small share of the loss but exactly what keeps samples
+out of free space.
+
+- The image does reach Flooral's decoder: its image tokens change with the
+  grid (62 % relative difference, real against blank), and 8–42 % of the
+  cross-attention goes to them, but the loss gradient per image token is 10×
+  smaller than per segment token (Floorist: the reverse).
+- **Flooral's ViT never trained**: its ReZero gates are still ~0 (|α| ≤ 0.002)
+  at 30k and 120k, against −0.02 to −0.37 in Floorist. With α ≈ 0 the ViT
+  layers are skipped and only the linear patch embedding carries the image;
+  their own weights get gradients scaled by α and random-walk under Adam.
+- By token position, Flooral 120k is worse than Floorist on the first ~100
+  tokens (the walls nearest the robot, first in spiral order, where the grid
+  says most: 1.32/1.20 against 1.10/1.02 bits) and better later (0.9 against
+  1.1 at tokens 200–400), where sequence regularities dominate.
+
+Why Floorist learned the grid and Flooral did not is not established. The
+likely candidates: Flooral's Fourier vertex features make the visible walls an
+easy, precise input (Floorist embeds vertices with a learned table), and
+Floorist trained on ~13× more examples. Next: train Flooral on the grid alone
+(no visible walls), to see whether this architecture learns the grid when the
+shortcut is gone; then, if so, a way to keep both inputs, e.g. dropping the
+visible walls at random during training, or starting the ViT's gates open.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
