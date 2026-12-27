@@ -12,7 +12,8 @@ from flooral.model import model_from_config
 from floorist import config
 from floorist.model.sample import sample
 from floorist.model.tokenize import NUM_CODE_TOKENS, TOK_START
-from lisa.types import Batch
+from floorist.train import sample_segments
+from lisa.types import Batch, Example
 
 TINY = [('model.embed_dim', 32),
         ('model.max_num_segments_embed', 40),
@@ -125,6 +126,20 @@ def test_grid_only_model():
         segments = sample(m, contexts, max_num_segments=4)
     assert logits.shape[0] == 2 and torch.all(torch.isfinite(logits[:, :9]))
     assert len(segments) == 2
+
+
+def test_grid_only_training_samples(tmp_path):
+    # The samples written during training draw no visible walls, not crash.
+    m, cfg = tiny_model(overrides=[('model.modalities', ['context_gridmap', 'target_segments']),
+                                   ('model.max_num_segments_embed', 4)])
+    ctx = random_contexts(cfg, 2)
+    examples = [Example(context=Example.Modalities(image=im),
+                        target=Example.Modalities(segments=segs))
+                for im, segs in zip(ctx.image, ctx.segments)]
+    torch.manual_seed(0)
+    with torch.no_grad():
+        sample_segments(m, Batch.from_examples(examples), str(tmp_path/'out_{i:02d}.{ext}'), cfg)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['out_00.svg', 'out_01.svg']
 
 
 def test_constants_are_not_parameters():

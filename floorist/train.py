@@ -84,10 +84,13 @@ def sample_segments(model, batch: Batch, filename: str, cfg: Config) -> None:
 
         ex_np = ex.numpy(force=True)
 
-        assert ex_np.context.segments is not None
         assert ex_np.target.segments is not None
         assert ex_np.sample.segments is not None
         assert ex_np.context.image is not None
+
+        # A model without context_segments sees no visible walls: draw none.
+        if ex_np.context.segments is None:
+            ex_np.context.segments = np.zeros((0, 2, 2), dtype=np.float32)
 
         svg.write([ex_np.context.segments,
                    ex_np.target.segments,
