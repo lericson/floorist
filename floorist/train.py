@@ -188,7 +188,7 @@ def sample_measures(model, batch: Batch, cfg: Config) -> list[dict[str, float]]:
 ROLES = ('first', 'second', 'stop')
 
 
-def role_losses(losses) -> dict[str, float]:
+def role_losses(losses) -> dict[str, float | None]:
     """Mean loss of the target tokens by role: a wall's first endpoint, its
     second endpoint, and STOP; None without per-token losses"""
     if not losses or losses[0].token_nll is None:

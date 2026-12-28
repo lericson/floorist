@@ -13,7 +13,7 @@ scale the side of the square it covers (cfg.dataset.dataset_scale).
 from __future__ import annotations
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from lisa.simulate.located_grid import LocatedGrid
 from lisa.simulate.occupancy_grid import OccupancyGrid
@@ -47,8 +47,8 @@ def measure(walls, target, grid, scale, *, tol_cells: float = 2.0) -> dict[str, 
     tol = tol_cells*cell
     both = len(ps) and len(pt)
     return dict(free=free(ps), free_target=free(pt),
-                precision=float(np.mean(cKDTree(pt).query(ps)[0] <= tol)) if both else np.nan,
-                recall=float(np.mean(cKDTree(ps).query(pt)[0] <= tol)) if both else np.nan,
+                precision=float(np.mean(KDTree(pt).query(ps)[0] <= tol)) if both else np.nan,
+                recall=float(np.mean(KDTree(ps).query(pt)[0] <= tol)) if both else np.nan,
                 walls=float(len(np.asarray(walls).reshape(-1, 2, 2))),
                 target_walls=float(len(np.asarray(target).reshape(-1, 2, 2))))
 
