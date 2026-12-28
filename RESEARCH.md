@@ -666,6 +666,48 @@ gained 0.29 bits from 30k to 120k); open gates from scratch
 without Floorist's; then retrain the encoder jointly from the start with a
 higher learning rate for it.
 
+**Mapping all of Floorist into Flooral** (2026-12-28/29;
+`runs/night/sample_quality/transfer.py`). Every Floorist weight has a Flooral
+counterpart: image encoder and output projection exactly (Floorist's token
+rows go into Flooral's per-vertex residual tables, the Fourier maps zeroed),
+attention split into q/k/v, feed-forward and norms one to one, the per-layer
+ReZero weight into all three gates. Run Floorist's way, the mapped weights
+reproduce Floorist bit for bit at every layer. But Flooral's decoder is
+pre-norm, while Floorist renormalizes the residual stream before each sublayer;
+that alone breaks it, from the first layer on (Floorist's first operation
+normalizes the input embedding, pre-norm keeps the raw one). Zero-shot on 60
+test contexts: 9.90 bits/token in Floorist's own order (Floorist 1.133; KL 9.1
+bits, top-1 agreement 5.6 %), 10.65 in spiral order against 14.03 for a random
+start. Floorist itself on spiral-ordered targets, unchanged: 7.47 bits.
+
+**Fine-tuned from the mapped weights** (`runs/night/flooral_mapped`, 30k
+batches, overnight recipe, `--training.init_from=` the mapped state dict):
+the damage is repaired within ~2,000 batches (validation 1.22 bits) and it
+ends far ahead of everything else:
+
+| | Floorist | Flooral 30k | Floorist ViT | **from Floorist weights** |
+|---|---|---|---|---|
+| test bits/token | 1.116 | 1.348 | 1.099 | **0.810** |
+| test accuracy | 82.1 % | 79.3 % | 83.2 % | **87.2 %** |
+| cost of blanking the grid | +0.86 | +0.003 | +0.82 | **+0.86** |
+| walls in free space | 3.8 % | 16.4 % | 6.3 % | **3.7 %** |
+| precision | 64.9 % | 38.2 % | 59.3 % | **66.9 %** |
+| recall | 48.0 % | 29.2 % | 47.1 % | **49.9 %** |
+| bits on first / second endpoints | 1.76 / 0.51 | 1.50 / 1.17 | 1.15 / 1.04 | **0.72 / 0.90** |
+
+- It matches or beats Floorist on every sample measure and is 0.31 bits/token
+  better on the test set: Floorist's grounding plus the spiral order's
+  predictable wall starts (0.72 bits, the best of any model).
+- Wall ends (0.90) are better than any Flooral from scratch but not Floorist's
+  0.51; STOP is 1.00 bits against Floorist's 0.27 (60 tokens).
+- Validation was still falling at the end (0.80 at batch 30k), so longer
+  training should help further.
+- The run died once of MPS out-of-memory (batch 3,000; the third such crash
+  on the M1, with plenty of system memory free): the cached MPS buffers
+  fragment with varying sequence lengths. The trainer now releases the cache
+  at every report step (b08efd4), and `runs/night/resume_until_done.sh`
+  resumes a run from its checkpoint after a crash. No crash since.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
@@ -681,6 +723,8 @@ Longer runs: done (120k batches, 1.057 bits, below Floorist's 1.116), but see
      slowly even without the visible walls.
    - *Floorist's ViT*: done, see "Sample quality": with a trained encoder
      Flooral uses the grid and its samples come close to Floorist's.
+   - *All of Floorist's weights, mapped*: done, the best model so far
+     (0.810 bits, samples at Floorist's level).
    - *ViT gates open*: `--model.re_zero=false` starts every gate at 1 (the
      ViT's alphas and the decoder's gates; the decoder becomes a standard
      pre-norm transformer). Tests whether the zero-initialized ViT is the
