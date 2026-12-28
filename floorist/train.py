@@ -392,6 +392,11 @@ def main(args=None) -> None:
         lr = float(optimizer.param_groups[0]['lr'])
 
         if divisible(step, report_steps):
+            # MPS keeps freed buffers cached; with sequences of varying length
+            # the cache fragments until an allocation fails (seen at random
+            # steps on the M1). Releasing it now and then is cheap.
+            if str(device).startswith('mps'):
+                torch.mps.empty_cache()
             dt = clock() - start_time
             with open('loss.csv', 'a' if 0 < step else 'w', encoding='utf-8') as f:
                 vals: tuple[int | float | None, ...]
