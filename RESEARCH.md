@@ -667,7 +667,8 @@ without Floorist's; then retrain the encoder jointly from the start with a
 higher learning rate for it.
 
 **Mapping all of Floorist into Flooral** (2026-12-28/29;
-`runs/night/sample_quality/transfer.py`). Every Floorist weight has a Flooral
+`flooral.from_floorist`; `python -m flooral.from_floorist FLOORIST.pt OUT.pt`
+writes the state dict for `--training.init_from`). Every Floorist weight has a Flooral
 counterpart: image encoder and output projection exactly (Floorist's token
 rows go into Flooral's per-vertex residual tables, the Fourier maps zeroed),
 attention split into q/k/v, feed-forward and norms one to one, the per-layer
