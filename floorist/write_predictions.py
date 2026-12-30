@@ -12,7 +12,7 @@ import torch
 import torch.backends.cuda
 from tqdm import tqdm
 
-from floorist.config import Config, FlooristConfig, parse_args
+from floorist.config import Config, parse_args
 from lisa.dataset import Dataset, sidecar_dir, write_sidecar
 from lisa.types import MODALITY_FIELDS, Example
 from floorist import svg
@@ -36,8 +36,8 @@ def main(args=None) -> None:
     parser.add_argument('--suffix', default='', help='suffix for the output segments key')
     cfg, ns = parse_args(args, parser=parser)
 
-    if not isinstance(cfg.model, FlooristConfig):
-        parser.error(f'model {cfg.global_.model} is not a floorist model')
+    if getattr(cfg.model, 'max_num_segments_embed', None) is None:
+        parser.error(f'model {cfg.global_.model} does not sample segments')
 
     gridmap_key = 'gridmap_cells'
     scale_key   = 'gridmap_scale'
@@ -62,8 +62,8 @@ def main(args=None) -> None:
 
     log.info('model name: %s', model_name)
 
-    from floorist.model.model import model_from_config
-    model = model_from_config(cfg.model, device=device, dtype=dtype)
+    from floorist.train import build_model
+    model, _ = build_model(cfg)
     model.load_state_dict(torch.load(model_filename, map_location=device), strict=True)
     model.eval()
 
@@ -117,9 +117,8 @@ def main(args=None) -> None:
 @torch.no_grad()
 def _predict(ds: Dataset, model, cfg: Config, *, top_p, fields) -> Iterator[Example[np.ndarray]]:
 
-    assert isinstance(cfg.model, FlooristConfig)
     batch_size = cfg.training.batch_size
-    max_num_segments_embed = cfg.model.max_num_segments_embed
+    max_num_segments_embed = getattr(cfg.model, 'max_num_segments_embed')
 
     num_items = len(ds)
     num_batches = (num_items + batch_size - 1) // batch_size
