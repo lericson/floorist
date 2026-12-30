@@ -232,3 +232,21 @@ def test_without_vertex_residual():
     assert len(segments) == 2
     # A model with the residuals loads into one without, once they are dropped.
     m.load_state_dict({k: v for k, v in full.state_dict().items() if 'residual' not in k}, strict=True)
+
+
+def test_data_order():
+    "segment_order='data' keeps the walls as given; 'spiral' sorts them"
+    m, cfg = tiny_model(overrides=[('model.segment_order', 'data')])
+    s, _ = tiny_model()
+    segs = random_contexts(cfg, 1, num_segments=9).segments[0]
+    flipped = segs.flip(0)
+    data = m.target_segemb.sequence
+    spiral = s.target_segemb.sequence
+    assert not torch.equal(data(segs), data(flipped))
+    assert torch.equal(spiral(segs), spiral(flipped))
+    # Data order reversed is the reversed sequence of walls.
+    walls = data(segs)[1:-1].reshape(-1, 2)
+    assert torch.equal(data(flipped)[1:-1].reshape(-1, 2), walls.flip(0))
+    torch.manual_seed(0)
+    with torch.no_grad():
+        assert len(sample(m, random_contexts(cfg, 2), max_num_segments=3)) == 2

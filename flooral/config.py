@@ -54,6 +54,11 @@ class FlooralConfig(ModelConfig):
     # the input, context and output tables). Off, the tables are a linear map
     # of the features only: 22.5 M fewer parameters at the paper size.
     per_vertex_residual: bool = True
+
+    # How context and target walls are serialized: 'spiral' (canonical
+    # endpoints, sorted by square-spiral rank), or 'data' (as the dataset gives
+    # them, Floorist's distance order; for the order ablation).
+    segment_order: str = 'spiral'
     sliced_tensors: bool = True
 
     # Clear the window bit of input gridmaps
@@ -71,6 +76,8 @@ class FlooralConfig(ModelConfig):
     def __post_init__(self):
         if 'target_segments' not in self.modalities:
             raise ConfigError('modalities must include target_segments')
+        if self.segment_order not in ('spiral', 'data'):
+            raise ConfigError(f"segment_order must be 'spiral' or 'data', not {self.segment_order!r}")
 
 
 # Flooral's options before it was its own package, as floorist.config.LEGACY_KEYS.

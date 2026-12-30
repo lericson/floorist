@@ -6,6 +6,8 @@ from torch import nn
 from torch.nn import init
 from torch.nn.parameter import Parameter
 
+from floorist.model.tokenize import VertexSequenceEncoder as FlooristVertexSequenceEncoder
+
 from .tokenize import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK_STOP,
                        VertexSequenceDecoder, VertexSequenceEncoder)
 
@@ -135,11 +137,12 @@ class SegmentsEmbedding(nn.Module):
     def scale(self) -> torch.Tensor:
         return self.sequence.scale
 
-    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, vertex_table):
+    def __init__(self, scale, vertex_grid_size, max_num_segments, embed_dim, vertex_table, *, order='spiral'):
 
         super().__init__()
 
-        self.sequence          = VertexSequenceEncoder(scale, vertex_grid_size)
+        encoder = {'spiral': VertexSequenceEncoder, 'data': FlooristVertexSequenceEncoder}[order]
+        self.sequence          = encoder(scale, vertex_grid_size)
         self.quantize          = self.sequence.quantize
 
         self.decode            = VertexSequenceDecoder(scale, vertex_grid_size)

@@ -236,7 +236,8 @@ def segment_embedding_from_config(cfg: FlooralConfig, *, device=None, dtype=None
                              vertex_grid_size=vertex_grid_size,
                              max_num_segments=cfg.max_num_segments_embed,
                              embed_dim=cfg.embed_dim,
-                             vertex_table=vertex_table_from_config(cfg, std=std))
+                             vertex_table=vertex_table_from_config(cfg, std=std),
+                             order=cfg.segment_order)
 
 
 def model_from_config(cfg: FlooralConfig, *, device=None, dtype=None) -> FlooralModel:
