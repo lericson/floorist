@@ -49,6 +49,11 @@ class FlooralConfig(ModelConfig):
 
     # Initialize the decoder's and the ViT's gates at zero
     re_zero: bool
+
+    # A learned per-vertex residual on top of the Fourier vertex features (in
+    # the input, context and output tables). Off, the tables are a linear map
+    # of the features only: 22.5 M fewer parameters at the paper size.
+    per_vertex_residual: bool = True
     sliced_tensors: bool = True
 
     # Clear the window bit of input gridmaps

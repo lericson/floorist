@@ -217,7 +217,8 @@ class VertexProjection(nn.Module):
 
 def vertex_table_from_config(cfg: FlooralConfig, *, std) -> FourierVertexTable:
     assert cfg.vertex_grid_size is not None and cfg.dicing_factor is not None
-    return FourierVertexTable(cfg.vertex_grid_size, cfg.dicing_factor, cfg.embed_dim, std=std)
+    return FourierVertexTable(cfg.vertex_grid_size, cfg.dicing_factor, cfg.embed_dim, std=std,
+                              residual=cfg.per_vertex_residual)
 
 
 def segment_embedding_from_config(cfg: FlooralConfig, *, device=None, dtype=None) -> SegmentsEmbedding:

@@ -21,7 +21,7 @@ class FourierVertexTable(nn.Module):
 
     features: torch.Tensor
 
-    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32):
+    def __init__(self, vertex_grid_size, dicing_factor, embed_dim, *, std, num_freqs=32, residual=True):
         super().__init__()
         h, w = map(int, vertex_grid_size)
         i, j = torch.meshgrid(torch.arange(h, dtype=torch.float64),
@@ -37,14 +37,16 @@ class FourierVertexTable(nn.Module):
         self.linear = nn.Linear(features.shape[-1], embed_dim, bias=False)
         # Features have mean square 1/2, so this gives rows of std *std*.
         init.normal_(self.linear.weight, std=std*np.sqrt(2/features.shape[-1]))
-        self.residual = Parameter(torch.zeros((h*w, embed_dim)))
+        self.residual = Parameter(torch.zeros((h*w, embed_dim))) if residual else None
         self.num_vertices = h*w
 
     def forward(self, verts=None):
         "Rows for vertex indices *verts*, or the whole table"
         if verts is None:
-            return self.linear(self.features) + self.residual
-        return self.linear(self.features[verts]) + self.residual[verts]
+            rows = self.linear(self.features)
+            return rows if self.residual is None else rows + self.residual
+        rows = self.linear(self.features[verts])
+        return rows if self.residual is None else rows + self.residual[verts]
 
 
 class SequenceEmbedding(nn.Module):

@@ -217,3 +217,18 @@ def test_load_prefixed():
         load_prefixed(b, {k: v for k, v in state.items() if 'patch_embedding' not in k}, 'image_encoder.')
     with pytest.raises(ValueError, match='no weights'):
         load_prefixed(b, state, 'nonexistent.')
+
+
+def test_without_vertex_residual():
+    "Tables from the Fourier features alone: fewer parameters, same interface"
+    full, cfg = tiny_model()
+    m, _ = tiny_model(overrides=[('model.per_vertex_residual', False)])
+    assert not any('residual' in k for k in m.state_dict())
+    n = sum(p.numel() for p in full.parameters()) - sum(p.numel() for p in m.parameters())
+    assert n == 3*full.proj.vertex_table.residual.numel()
+    torch.manual_seed(0)
+    with torch.no_grad():
+        segments = sample(m, random_contexts(cfg, 2), max_num_segments=3)
+    assert len(segments) == 2
+    # A model with the residuals loads into one without, once they are dropped.
+    m.load_state_dict({k: v for k, v in full.state_dict().items() if 'residual' not in k}, strict=True)
