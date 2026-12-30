@@ -423,7 +423,7 @@ def process_dir(dirpath: Path, args: argparse.Namespace, cfg: Config):
 
     log.info('processing %s', dirpath)
 
-    output_key = '_'.join(*keys) if output_key is None else output_key
+    output_key = '_'.join(keys) if output_key is None else output_key
 
     output_fields = {f'{output_key}_metrics', f'{output_key}_centers'}
 
