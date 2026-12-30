@@ -709,6 +709,35 @@ ends far ahead of everything else:
   at every report step (b08efd4), and `runs/night/resume_until_done.sh`
   resumes a run from its checkpoint after a crash. No crash since.
 
+**120k** (`runs/night/flooral_mapped_120k`): the same run continued to
+120,000 batches (`--training.resume=true --training.training_steps=120000`).
+Its cosine schedule is recomputed over the new length, so the learning rate
+jumped from 3e-5 back to 2.6e-4 at batch 30k (a warm restart). Validation
+first rose to about 0.86 bits, and only fell below the 30k end (0.80) after
+about 55k batches, as the rate decayed back to 3e-5. It finished with no crashes.
+
+| | 30k | **120k** |
+|---|---|---|
+| test bits/token | 0.810 | **0.769** |
+| test accuracy | 87.2 % | **87.7 %** |
+| test bits with the grid blanked (true walls) | 1.663 (+0.86) | 1.626 (+0.86) |
+| walls in free space | 3.7 % | 3.6 % |
+| precision | 66.9 % | 66.7 % |
+| recall | 49.9 % | 50.7 % |
+| zero-length walls per sample | 0.09 | 0.05 |
+| duplicate walls per sample | 0.46 | **0.09** |
+| bits on first / second endpoints / STOP (8 validation batches) | 0.70 / 0.90 / 0.87 | 0.65 / 0.88 / 1.00 |
+
+- Four times the training buys 0.04 bits/token on the test set (5 %), and
+  p(true) has a slightly higher median (0.992 against 0.989).
+- In samples, precision, recall and walls in free space are unchanged
+  within noise (60 contexts × 3 samples). The visible gain is cleaner
+  output: duplicate walls fall from 0.46 to 0.09 per sample.
+- The grid is used exactly as much (+0.86 bits when blanked), so the extra
+  training refined the decoder, not the grounding.
+- Training loss ended at 0.69 against 0.75 on validation, so the run is close
+  to the point of diminishing returns at this size and data.
+
 ## Plan
 
 Done: canonical endpoints, vertex embedding A/B (fourier), pre-norm decoder
