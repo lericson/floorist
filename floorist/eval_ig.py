@@ -256,7 +256,8 @@ def evaluate(item: ExampleItem, *, args: argparse.Namespace, dataset: DatasetCon
         if num_points < 2:
             continue
 
-        new_centers, new_labels = kmeans2(coords, num_points, minit='++')
+        # Seeded, so a rerun (or another model's run) splits the same frontiers.
+        new_centers, new_labels = kmeans2(coords, num_points, minit='++', seed=0)
 
         new_inds = label_inds.max() + 1 + np.arange(num_points)
         new_num_pixels = np.bincount(new_labels)
