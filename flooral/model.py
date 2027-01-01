@@ -13,7 +13,7 @@ from lisa.types import Batch, Loss, Modality
 
 from . import decoder
 from .config import FlooralConfig
-from .embed import FourierVertexTable, SegmentsEmbedding
+from .embed import FourierVertexTable, SegmentsEmbedding, inference_cache_ok
 from .tokenize import NUM_CODE_TOKENS, TOK_STOP
 
 
@@ -211,6 +211,15 @@ class VertexProjection(nn.Module):
         self.bias         = Parameter(torch.empty((NUM_CODE_TOKENS + vertex_table.num_vertices,)).uniform_(-bound, bound))
 
     def forward(self, x):
+        if inference_cache_ok(self):
+            # Sampling calls this every step; build the weight once (see
+            # FourierVertexTable.forward).
+            p = self.code_weight
+            key = (self.vertex_table._params_version(), p.data_ptr(), p._version, p.device, p.dtype)
+            if getattr(self, '_weight_key', None) != key:
+                self._weight = torch.concat((self.code_weight, self.vertex_table()), dim=0)
+                self._weight_key = key
+            return nn.functional.linear(x, self._weight, self.bias)
         weight = torch.concat((self.code_weight, self.vertex_table()), dim=0)
         return nn.functional.linear(x, weight, self.bias)
 

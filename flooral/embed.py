@@ -14,6 +14,12 @@ from .tokenize import (NUM_CODE_TOKENS, NUM_VERTICES_PER_SEGMENT, TOK_START, TOK
 weight_init_ = init.xavier_uniform_
 
 
+def inference_cache_ok(module: nn.Module) -> bool:
+    "Eval mode, no grad, and not being traced or exported"
+    return (not module.training and not torch.is_grad_enabled()
+            and not torch.jit.is_tracing() and not torch.onnx.is_in_onnx_export())
+
+
 class FourierVertexTable(nn.Module):
     """Embeddings of the vertices of a grid, as a learned linear map of fixed
     Fourier features plus a per-vertex residual that starts at zero. The
@@ -42,8 +48,25 @@ class FourierVertexTable(nn.Module):
         self.residual = Parameter(torch.zeros((h*w, embed_dim))) if residual else None
         self.num_vertices = h*w
 
+    def _params_version(self):
+        params = (self.linear.weight,) if self.residual is None else (self.linear.weight, self.residual)
+        return tuple((p.data_ptr(), p._version, p.device, p.dtype) for p in params)
+
     def forward(self, verts=None):
         "Rows for vertex indices *verts*, or the whole table"
+        # In inference (eval mode, no grad), build the whole table once and
+        # reuse it: sampling calls this at every step, and the table (the
+        # features through the linear map, plus the residual) does not change.
+        # The cache is keyed on the parameters' storage and version counters,
+        # so loading weights or an optimizer step invalidates it.
+        if inference_cache_ok(self):
+            key = self._params_version()
+            if getattr(self, '_table_key', None) != key:
+                self._table = self.linear(self.features)
+                if self.residual is not None:
+                    self._table = self._table + self.residual
+                self._table_key = key
+            return self._table if verts is None else self._table[verts]
         if verts is None:
             rows = self.linear(self.features)
             return rows if self.residual is None else rows + self.residual

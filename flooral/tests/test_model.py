@@ -250,3 +250,23 @@ def test_data_order():
     torch.manual_seed(0)
     with torch.no_grad():
         assert len(sample(m, random_contexts(cfg, 2), max_num_segments=3)) == 2
+
+
+def test_vertex_table_inference_cache():
+    "The eval-mode table cache gives the uncached rows and follows weight changes"
+    from flooral.embed import FourierVertexTable
+    t = FourierVertexTable((9, 9), 2, 8, std=1.0)
+    assert t.residual is not None
+    with torch.no_grad():
+        t.residual.normal_()
+    verts = torch.tensor([0, 5, 80])
+    want_all, want = t().detach(), t(verts).detach()
+    t.eval()
+    with torch.no_grad():
+        assert torch.allclose(t(), want_all) and torch.allclose(t(verts), want)  # rows indexed vs gathered: float rounding
+        assert t() is t()
+        t.linear.weight.add_(1.0)
+        assert torch.allclose(t(), t.linear(t.features) + t.residual)
+        t.load_state_dict({k: torch.zeros_like(v) for k, v in t.state_dict().items()})
+        assert torch.count_nonzero(t()) == 0
+    assert t().requires_grad
